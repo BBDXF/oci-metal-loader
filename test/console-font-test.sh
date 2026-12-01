@@ -1,6 +1,6 @@
 #!/bin/bash
-# Local-safe unit test of build/live/rootfs/usr/local/lib/omloader/console-font.sh font selection (no root, no framebuffer needed).
-S="$(cd "$(dirname "$0")/.." && pwd)/build/live/rootfs/usr/local/lib/omloader/console-font.sh"
+# Local-safe unit test of build/payload/rootfs/usr/local/lib/omloader/console-font.sh font selection (no root, no framebuffer needed).
+S="$(cd "$(dirname "$0")/.." && pwd)/build/payload/rootfs/usr/local/lib/omloader/console-font.sh"
 D=$(mktemp -d); trap 'rm -rf $D' EXIT
 for f in Uni3-TerminusBold32x16 Uni3-TerminusBold28x14 Uni3-TerminusBold24x12 Uni3-TerminusBold20x10 Uni3-TerminusBold16; do : > $D/$f.psf.gz; done
 export OMLOADER_CONSOLEFONTS=$D

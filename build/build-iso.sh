@@ -1,6 +1,7 @@
 #!/bin/bash
 # Builds out/omloader-<version>.iso (+ out/omloader.iso copy, out/SHA256SUMS) with podman or docker. No remote host needed.
-# Usage: build/build-iso.sh      (needs bin/omloader = the static binary: `make bin`; or just run `make iso`)
+# Usage: build/build-iso.sh      (or just run `make iso`). The ISO is a pure base: the omloader binary + units/scripts are in the
+#                                 separate payload (`make payload` -> out/omloader-payload.cpio.gz), NOT in the ISO.
 # Host requirements: podman or docker, `mksquashfs` (squashfs-tools >= 4.4 with zstd), network access to the Debian mirror and Docker Hub.
 # Privileges: none beyond running the container engine (rootless podman works; docker needs the usual docker group/root).
 #             The builder container is NOT --privileged: it only runs grub-mkstandalone, mtools and xorriso on plain files.
@@ -9,10 +10,9 @@
 #      SOURCE_DATE_EPOCH (default: last commit time; makes squashfs/ISO timestamps stable)
 #   out/omloader-<version>-packages.txt + out/omloader-release: the live base's package list / build info (also at the ISO root)
 #   out/live.squashfs     Debian live userspace (cached in cache/ by image id: only re-squashed when the image changes)
-#   out/omloader.squashfs omloader binary + units/scripts (build/live/rootfs), rebuilt every time (small)
+#   out/omloader.squashfs base layer (build/base/rootfs + release info), rebuilt every time (small)
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-[ -x "$ROOT/bin/omloader" ] || { echo "missing $ROOT/bin/omloader (static binary; run 'make bin')"; exit 1; }
 command -v mksquashfs >/dev/null || { echo "mksquashfs not found (apt install squashfs-tools)"; exit 1; }
 ENGINE=${CONTAINER_ENGINE:-$(command -v podman >/dev/null && echo podman || echo docker)}
 command -v "$ENGINE" >/dev/null || { echo "container engine '$ENGINE' not found"; exit 1; }

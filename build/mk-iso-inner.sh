@@ -1,16 +1,15 @@
 #!/bin/bash
 # Runs INSIDE the builder container (= live image + ISO tools). /work is the bind-mounted tree.
-# Inputs: /work/out/live.squashfs, /work/bin/omloader, /work/build/{stage1-init,grub.cfg,live/rootfs}
+# Inputs: /work/out/live.squashfs, /work/build/{stage1-init,grub.cfg,base/rootfs}. The ISO is a pure BASE: no omloader binary/payload
+# (those come from the payload cpio: `make payload`, build/payload/rootfs).
 set -euo pipefail
 W=/work; R=/tmp/rd; OUT=$W/out; ISO=/tmp/iso; X=/tmp/extra
 KVER=$(ls /lib/modules | head -1)
 [ -s $OUT/live.squashfs ] || { echo "missing $OUT/live.squashfs"; exit 1; }
 
-# ---- omloader.squashfs: our files on top of the Debian layer (binary, units, scripts, config) ----
+# ---- omloader.squashfs (base layer): generic base tweaks (build/base/rootfs) + base info on top of the Debian layer ----
 rm -rf $X; mkdir -p $X
-cp -a $W/build/live/rootfs/. $X/
-install -D -m755 $W/bin/omloader $X/usr/local/bin/omloader
-install -D -m644 $W/configs/sources.yaml $X/etc/omloader/sources.yaml   # sources + mirrors catalog (docs/sources.md); override: <data partition>/omloader/sources.yaml
+cp -a $W/build/base/rootfs/. $X/
 # base info: static part from the live layer (build/gen-base-info.sh) + build-time keys -> /etc/omloader-release, packages.txt
 BD=$(date -u -d "@${SOURCE_DATE_EPOCH:-$(date +%s)}" +%Y-%m-%d)
 mkdir -p $X/etc $X/usr/share/omloader

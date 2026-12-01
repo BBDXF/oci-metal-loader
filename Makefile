@@ -11,7 +11,7 @@ RSH  = $(if $(OML_REMOTE_PASS),sshpass -e )ssh -o StrictHostKeyChecking=no
 CONTAINER_ENGINE ?= $(shell command -v podman >/dev/null 2>&1 && echo podman || echo docker)
 export CONTAINER_ENGINE
 
-.PHONY: update-base screenshots bin inject-cpio config-pkg test vet fmt version iso iso-local e2e-live-local sync iso-remote fixture disk e2e e2e-oci e2e-snap e2e-live e2e-ui e2e-pull e2e-ventoy e2e-ntfs e2e-storefile-guests e2e-hostdisks e2e-isoscan e2e-store e2e-tui e2e-real e2e-autoboot e2e-init e2e-vmroot e2e-quick e2e-full help licenses clean clean-remote check-remote
+.PHONY: update-base screenshots bin payload payload-extra config-pkg test vet fmt version iso iso-local e2e-live-local sync iso-remote fixture disk e2e e2e-oci e2e-snap e2e-live e2e-ui e2e-pull e2e-ventoy e2e-ntfs e2e-storefile-guests e2e-hostdisks e2e-isoscan e2e-store e2e-tui e2e-real e2e-autoboot e2e-init e2e-vmroot e2e-quick e2e-full help licenses clean clean-remote check-remote
 
 version:
 	@echo $(VERSION)
@@ -20,9 +20,15 @@ version:
 bin:
 	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags '$(LDFLAGS)' -o bin/omloader ./cmd/omloader
 
-# Ventoy F6 live boot (Ubuntu casper prototype): uncompressed newc cpio -> <data>/omloader/inject/
-inject-cpio: bin
-	mkdir -p out && bin/omloader inject-cpio -o out/omloader-init.cpio --stage build/live/rootfs --force
+# omloader payload overlay (binary + build/payload/rootfs + live-boot hook): gzip newc cpio, applied on omloader-mini.iso and Debian live.
+# Copy to <data>/omloader/inject/omloader-payload.cpio.gz (docs/ventoy.md). The mini ISO does NOT contain a copy.
+payload: bin
+	mkdir -p out && bin/omloader payload -o out/omloader-payload.cpio.gz --src build/payload/rootfs --force $(if $(wildcard out/payload-extra),--add out/payload-extra)
+
+# Debian live has no kexec: extract kexec + its libs from the built mini ISO's live.squashfs into out/payload-extra (then `make payload`).
+# TODO: not implemented yet (needs unsquashfs + ldd-closure of usr/sbin/kexec).
+payload-extra:
+	@echo "payload-extra: not implemented. Manually: unsquashfs -d out/sq out/live.squashfs usr/sbin/kexec 'usr/lib/x86_64-linux-gnu/libxen*' ... and copy them under out/payload-extra/usr/..., then 'make payload'"; exit 1
 
 fmt:
 	@test -z "$$(gofmt -l .)" || { gofmt -l .; exit 1; }
@@ -34,7 +40,7 @@ test: fmt vet
 # ---- local ISO build (podman or docker; no remote host): out/omloader-<version>.iso + out/SHA256SUMS ----
 # Needs: podman|docker, mksquashfs (squashfs-tools). Override: CONTAINER_ENGINE=docker DEBIAN_MIRROR=http://mirrors.ustc.edu.cn/debian
 iso: iso-local
-iso-local: bin
+iso-local:
 	build/build-iso.sh
 
 # small user-facing zip (boot.yaml, sources.yaml, examples, schema, ventoy.json.example) to unzip into the Ventoy data partition

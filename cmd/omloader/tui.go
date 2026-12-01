@@ -21,7 +21,7 @@ import (
 	"omloader/internal/tui"
 )
 
-// exit codes of `omloader tui` (used by build/live/rootfs/usr/local/lib/omloader/tui-launch.sh)
+// exit codes of `omloader tui` (used by build/payload/rootfs/usr/local/lib/omloader/tui-launch.sh)
 const (
 	tuiExitQuit  = 0  // quit, or boot prepared (container: /run/omloader-switch is present)
 	tuiExitShell = 10 // the user asked for the shell
