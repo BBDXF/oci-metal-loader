@@ -1,5 +1,5 @@
 #!/bin/bash
-# Extracts kexec + its shared libraries from the built mini ISO (out/omloader.iso -> live/live.squashfs) into out/payload-extra/
+# Extracts kexec, qemu-img, kpartx, sgdisk + their shared libraries from the built mini ISO (out/omloader.iso -> live/live.squashfs) into out/payload-extra/
 # (paths preserved), rootless. `make payload` adds the tree to the payload (omloader payload --add): Debian live has no kexec.
 # glibc itself (libc, libm, ld-linux, ...) is NOT copied: the Debian live already has it and a mismatching copy would break it.
 # Usage: build/payload-extra.sh      Env: ISO (default out/omloader.iso), LIVE_SQUASHFS (use this squashfs, skip the ISO), OUT (default out/payload-extra)
@@ -35,8 +35,11 @@ fetch() { # $1 = path relative to root
 find_lib() { # $1 = soname -> path in the squashfs (usr/lib/x86_64-linux-gnu first)
   local c; for c in usr/lib/x86_64-linux-gnu usr/lib lib/x86_64-linux-gnu usr/lib64 lib64 lib; do grep -qxF "$c/$1" "$T/list" && { echo "$c/$1"; return 0; }; done; return 1; }
 SKIP='^(libc|libm|libdl|libpthread|librt|libresolv|libutil|libnsl|libanl|libBrokenLocale)\.so|^ld-linux'
-grep -qxF usr/sbin/kexec "$T/list" || die "usr/sbin/kexec not in $SQ (kexec-tools missing in the live image?)"
-fetch usr/sbin/kexec
+# tools the Debian live lacks but omloader calls (checked against Debian 13.8 live): kexec, qemu-img (pull/import), kpartx, sgdisk
+for t in usr/sbin/kexec usr/bin/qemu-img usr/sbin/kpartx usr/sbin/sgdisk; do
+  grep -qxF $t "$T/list" || die "$t not in $SQ (kexec-tools / qemu-utils / kpartx / gdisk missing in the live image?)"
+  fetch $t
+done
 # kexec may be a symlink (usr/sbin/kexec -> ...): scan every ELF we extracted, recursively
 SEEN=" "; QUEUE=$(cd "$OUT" && find . -type f | sed 's#^\./##')
 while [ -n "$QUEUE" ]; do
