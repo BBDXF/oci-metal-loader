@@ -48,23 +48,27 @@ boot:
 Without `omloader.image=` on the kernel command line `autoboot.sh` reads this file (`omloader config get boot.default_image` etc.), prints the countdown, then runs
 `omloader boot` as if `omloader.image=` had been given. A kernel `omloader.image=` always wins. `omloader config get [-c FILE] KEY` prints any resolved config value (lists one per line).
 
-## F6 menu: mini / live (dual-layer boot, Debian live prototype)
+## F6 menu: mini / live (dual-layer boot, Debian only)
+Architecture: `omloader-mini.iso` is a pure **base** (kernel, drivers, firmware, base tools, stage 1; like a Debian live). Everything omloader-specific
+(binary, `mounts.sh`, `autoboot.sh`, units, autologin, banner; `build/payload/rootfs`) is one **payload** overlay, `omloader-payload.cpio.gz`
+(`make payload`; gzip newc cpio), applied identically on the mini base and on a Debian live. Only **Debian** live ISOs are supported as third-party live.
 Copy `build/config-pkg/ventoy/ventoy_grub.cfg` to `<data>/ventoy/ventoy_grub.cfg`. It only opens on **F6**; the Ventoy main menu is unchanged.
 ```text
 <data>/ventoy/ventoy_grub.cfg
-<data>/omloader/omloader-mini.iso          # entry 0 (default, timeout 8 s: edit "set timeout")
-<data>/omloader/lives/*.iso                # one entry per ISO found at menu time
-<data>/omloader/inject/omloader-init.cpio  # make inject-cpio -> out/omloader-init.cpio (uncompressed newc)
+<data>/omloader/omloader-mini.iso                   # entry 0 (default, timeout 8 s: edit "set timeout")
+<data>/omloader/lives/*.iso                         # Debian live ISOs, one entry per ISO found at menu time
+<data>/omloader/inject/omloader-payload.cpio.gz     # make payload -> out/omloader-payload.cpio.gz
 ```
-- **mini** (`boot.mode: mini`): `vt_ext_select_img_path` + `iso_common_menuentry`, i.e. exactly Ventoy's normal boot of the ISO (Ventoy ≥ 1.0.41).
-- **live** (`boot.mode: live`): the ISO is loop-mounted in GRUB and the inject cpio is appended as a second initrd.
-  - **Debian live (live-boot): supported, tested prototype** (debian-live-13.8.0 xfce from exFAT): `/live/vmlinuz` + `/live/initrd.img` with
-    `boot=live components findiso=<path> console=tty0 console=ttyS0,115200`. The cpio adds `scripts/live-bottom/{zz-omloader,ORDER}` (the Debian initrd has no
-    live-bottom dir; live-boot runs `run_scripts /scripts/live-bottom`). Debian live has no `kexec`: build with `omloader inject-cpio --extra DIR`
-    (files copied verbatim into the live root, e.g. `usr/sbin/kexec` + `libxen*.so`).
-  - **Ubuntu (casper)**: untested/not working from exFAT: the casper initrd lacks exfat, so `findiso` cannot read the data partition. Kernel `/casper/{vmlinuz,initrd}`, `boot=casper findiso=`.
-  - The hook copies omloader, `mounts.sh`, `autoboot.sh`, units and autologin into the live root and writes `/etc/omloader-injected` (`mode=live`, `distro=debian|ubuntu`).
-- Errors (missing ISO/cpio, no kernel, load failure) print the path and a fix, wait for Enter and return to the menu; there is no silent fallback.
+- **mini** (`boot.mode: mini`): GRUB loop-mounts the ISO, loads `/boot/vmlinuz` + `/boot/initrd.img` with `omloader.isofile=<path>` and the payload as an extra initrd.
+  Stage 1 finds the ISO, and before `switch_root` copies `/omloader-payload/root` into the new root. Booting the ISO *without* GRUB's help (plain Ventoy normal mode)
+  still works: stage 1 then reads `<data>/omloader/inject/omloader-payload.cpio.gz` from the partition holding the ISO (busybox gunzip+cpio).
+- **live** (`boot.mode: live`, Debian live-boot): `/live/vmlinuz` + `/live/initrd.img` with `boot=live components findiso=<path>`, payload as extra initrd.
+  The payload carries `scripts/live-bottom/{zz-omloader,ORDER}`; the hook copies `root/.` into the live root and writes `/etc/omloader-injected` (`mode=live`, `base=debian|mini`).
+  Debian live has no `kexec`: `omloader payload --add DIR` copies DIR verbatim into the live root (`make payload-extra` to extract kexec from the mini ISO is a TODO).
+- **Missing payload is an error, never a silent fallback.** GRUB: path + fix hint, wait for Enter, return. Stage 1 (no payload anywhere): message on the console and in `/etc/issue`/`/etc/motd`,
+  then the bare base boots with a plain getty (root, empty password, **no autologin**, no omloader). The payload adds the autologin drop-ins.
+- Open the F6 menu automatically: `"VTOY_DEFAULT_IMAGE": "F6>omloader mini (/omloader/omloader-mini.iso)"` with `VTOY_MENU_TIMEOUT` (see `ventoy.json.example`; the title must match exactly).
+  `VTOY_SECONDARY_BOOT_MENU: "0"` skips Ventoy's normal/grub2 mode question.
 - The last entry (`VTOY_RET`, or Esc) returns to the Ventoy main menu.
 
 ## Findings (Ventoy 1.1.17, OVMF)

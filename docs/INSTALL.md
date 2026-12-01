@@ -24,7 +24,7 @@ Contents: [1 Requirements](#1-requirements) · [2 Download and verify](#2-downlo
 
 ## 2. Download and verify
 
-Download from the [Releases page](https://github.com/BBDXF/oci-metal-loader/releases): `omloader-<version>.iso` (the loader), `omloader-<version>-linux-amd64.tar.gz` (the static binary, for scripting on other Linux hosts),
+Download from the [Releases page](https://github.com/BBDXF/oci-metal-loader/releases): `omloader-<version>.iso` (the loader), `omloader-<version>-linux-amd64.tar.gz` (the static binary (delivered by the payload, not in the ISO) (delivered by the payload, not in the ISO), for scripting on other Linux hosts),
 `omloader-<version>-config.zip` (the config package: commented `boot.yaml`, `sources.yaml`, `omloader/images/` placeholder, `ventoy.json.example`, examples, schemas, `README-FIRST.txt`; unzip it into the root of the Ventoy data partition, see section 3) and `SHA256SUMS`. A development ISO can be built on demand with the manual *ISO (manual)* workflow (Actions → Run workflow → *Artifacts*); it is not built on every push.
 
     sha256sum -c --ignore-missing SHA256SUMS         # Linux/macOS (coreutils)
@@ -378,7 +378,7 @@ oci-metal-loader/
 ├── configs/        defaults.yaml, sources.yaml   (embedded into the binary)
 ├── schema/         omloader / image / sources JSON schemas
 ├── examples/       omloader.yaml, ubuntu-24.04/image.yaml
-├── build/          Containerfile, build-iso.sh, mk-iso-inner.sh, stage1-init, grub.cfg, live/rootfs/ (units, scripts)
+├── build/          Containerfile, build-iso.sh, mk-iso-inner.sh, stage1-init, grub.cfg, base/rootfs/ + payload/rootfs/ (units, scripts)
 ├── test/           QEMU end-to-end suites and fixtures
 ├── docs/           this guide, ventoy.md, store-file.md, sources.md, tui.md, DEVELOPMENT.md
 └── .github/workflows/   ci.yml, release.yml
@@ -427,6 +427,7 @@ OMLOADER partition (ext4/xfs/btrfs, optional)  ── mounted at /mnt/snap
 /run/omloader/{env,ui,uicfg,medium.env}  runtime state: IMAGES_ROOT, SNAPDEV, SNAPOK, STOREFILE, chosen config file, ISO host mount
 /mnt/images  /mnt/snap                 mount points of VTOYDATA and the store
 ISO: /boot/{vmlinuz,initrd.img,grub/grub.cfg,efiboot.img}  /live/{live.squashfs,omloader.squashfs}   volume label OMLOADER_LIVE
+The ISO is a pure base; the omloader payload (`make payload` -> `<data>/omloader/inject/omloader-payload.cpio.gz`, Ventoy F6 menu, Debian live only) adds omloader: see docs/ventoy.md.
 ```
 
 Config lookup order for the loader's boot decisions (first existing, valid file): `/mnt/images/omloader/boot.yaml`, `/mnt/snap/omloader/boot.yaml`, `<ISO host partition>/omloader/boot.yaml`.

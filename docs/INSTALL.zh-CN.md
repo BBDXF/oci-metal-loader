@@ -23,7 +23,7 @@
 
 ## 2. 下载与校验
 
-从 [Releases 页面](https://github.com/BBDXF/oci-metal-loader/releases)下载：`omloader-<版本>.iso`（加载器）、`omloader-<版本>-linux-amd64.tar.gz`（静态二进制，可在其他 Linux 主机上做脚本/导入）、
+从 [Releases 页面](https://github.com/BBDXF/oci-metal-loader/releases)下载：`omloader-<版本>.iso`（加载器）、`omloader-<版本>-linux-amd64.tar.gz`（静态二进制（由 payload 提供，不在 ISO 内）（由 payload 提供，不在 ISO 内），可在其他 Linux 主机上做脚本/导入）、
 `omloader-<版本>-config.zip`（配置包：已注释的 `boot.yaml`、`sources.yaml`、`omloader/images/` 占位、`ventoy.json.example`、示例、schema、`README-FIRST.txt`；解压到 Ventoy 数据分区根目录，见第 3 节）和 `SHA256SUMS`。开发版 ISO 可用手动工作流 *ISO (manual)* 按需构建（Actions → Run workflow → *Artifacts*），不会在每次推送时构建。
 
     sha256sum -c --ignore-missing SHA256SUMS         # Linux/macOS
@@ -90,7 +90,7 @@
 **不经 Ventoy** 时（或在 GRUB 条目上按 `e` 编辑），可用内核参数：`omloader.image=ubuntu-noble omloader.snapshot=current` 立即启动、没有倒计时（优先于 `boot.yaml`）；更多参数见 `boot.extra_cmdline_flags`（[第 11 节](#11-内核命令行参数omloader)）。
 **故障排查：** *Ventoy 显示菜单并一直等待* → `VTOY_DEFAULT_IMAGE` 与 ISO 路径/文件名不符（或 `ventoy.json` 不在第一分区的 `ventoy/` 下）。*Ventoy 询问启动模式* → 选 *normal*（或 *GRUB2*）一次；memdisk 模式对该 ISO 无效，见 [ventoy.md](ventoy.md)。*进入了 TUI 而不是镜像* → 找不到/无效的 `boot.yaml`（`omloader config validate -c boot.yaml`）、`default_image` 为空、`last` 尚无记录，或按过键。快照要持久保存需要存储（第 3 节）。*（仅在 QEMU 中验证，真机未测试。）*
 
-**F6 双层菜单（mini / live，仅 Ubuntu 原型）：** 把配置包里的 `ventoy/ventoy_grub.cfg` 拷到盘上的 `/ventoy/`，在 Ventoy 主菜单按 **F6** 打开（不替换主菜单）。第一项（默认，超时 8 秒，可改 `set timeout`）启动 `omloader/omloader-mini.iso`，对应 `boot.yaml` 的 `boot.mode: mini`；其后每个 `omloader/lives/*.iso` 一项，对应 `boot.mode: live`：GRUB 加载 ISO 内的 `/casper/vmlinuz`+`/casper/initrd`，并追加 `omloader/inject/omloader-init.cpio`（`make inject-cpio` 生成，不压缩 newc）。不支持 `auto`，也没有 `live_names`。文件缺失或加载失败时会打印路径与处理办法并等待按键，不会静默兜底。详见 [ventoy.md](ventoy.md)。
+**F6 双层菜单（mini / live，live 仅支持 Debian）：** omloader-mini.iso 现在是纯基础系统（内核、驱动、基础工具、stage 1），omloader 自身（二进制、脚本、unit、自动登录）全部在 payload `omloader/inject/omloader-payload.cpio.gz`（`make payload` 生成，gzip newc cpio）中，mini 与 Debian live 用同一个 payload。把配置包里的 `ventoy/ventoy_grub.cfg` 拷到盘上的 `/ventoy/`，在 Ventoy 主菜单按 **F6** 打开（不替换主菜单）；也可用 `VTOY_DEFAULT_IMAGE: "F6>omloader mini (/omloader/omloader-mini.iso)"` 超时后自动进入（见 `ventoy.json.example`）。第一项（默认，超时 8 秒）启动 `omloader/omloader-mini.iso`（`boot.mode: mini`），其后每个 `omloader/lives/*.iso` 一项（`boot.mode: live`）。payload 缺失时会报错（路径与处理办法），不会静默兜底。详见 [ventoy.md](ventoy.md)。
 
 ### 加载器如何选择 ISO / 数据分区 / 配置 / 存储
 | 项目 | 顺序（先匹配者生效） |
@@ -377,7 +377,7 @@ oci-metal-loader/
 ├── configs/        defaults.yaml, sources.yaml   （嵌入二进制）
 ├── schema/         omloader / image / sources 的 JSON schema
 ├── examples/       omloader.yaml, ubuntu-24.04/image.yaml
-├── build/          Containerfile, build-iso.sh, mk-iso-inner.sh, stage1-init, grub.cfg, live/rootfs/（unit 与脚本）
+├── build/          Containerfile, build-iso.sh, mk-iso-inner.sh, stage1-init, grub.cfg, base/rootfs/ + payload/rootfs/（unit 与脚本）
 ├── test/           QEMU 端到端测试与夹具
 ├── docs/           本指南, ventoy.md, store-file.md, sources.md, tui.md, DEVELOPMENT.md
 └── .github/workflows/   ci.yml（快速检查）, iso.yml（手动构建 ISO）, release.yml（打 tag 发布）
