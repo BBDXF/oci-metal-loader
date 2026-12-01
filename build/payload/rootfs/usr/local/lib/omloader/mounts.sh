@@ -19,6 +19,13 @@ if [ "$1" = stop ]; then
   sync
   if mountpoint -q /mnt/images; then umount /mnt/images 2>/dev/null || mount -o remount,ro /mnt/images 2>/dev/null; fi
   sync
+  # The ISO's host partition was mounted by stage 1 (/run/medium-host) and /mnt/images was only a bind of it: umount above left it rw.
+  # Kernels >= 6.14 clear the exFAT dirty flag (and the in-kernel ntfs driver of 7.x its dirty flag) only on remount-ro/umount, no longer on sync.
+  # (ntfs-3g/FUSE is handled below by the daemon exit.)
+  if [ "$MEDIUM_HOST_RW" = 1 ] && [ -n "$MEDIUM_HOST_MNT" ] && mountpoint -q "$MEDIUM_HOST_MNT" && ! { [ "$MEDIUM_HOST_FS" = ntfs ] && [ "$MEDIUM_HOST_DRV" != ntfs3 ]; }; then
+    mount -o remount,ro "$MEDIUM_HOST_MNT" 2>/dev/null || echo "omloader: remount ro of $MEDIUM_HOST_MNT refused (busy)" > /dev/console 2>/dev/null
+    sync
+  fi
   # NTFS host mounted by stage 1 with the ntfs-3g FALLBACK (rw): let the FUSE daemon exit cleanly (clears the NTFS dirty flag). The kernel
   # mount stays (the live root runs from the ISO on it), so do this last.
   if [ "$MEDIUM_HOST_FS" = ntfs ] && [ "$MEDIUM_HOST_RW" = 1 ] && [ "$MEDIUM_HOST_DRV" != ntfs3 ]; then
