@@ -24,7 +24,7 @@ Contents: [1 Requirements](#1-requirements) · [2 Download and verify](#2-downlo
 
 ## 2. Download and verify
 
-Download from the [Releases page](https://github.com/BBDXF/oci-metal-loader/releases): `omloader-<version>.iso` (the loader), `omloader-<version>-linux-amd64.tar.gz` (the static binary, for scripting on other Linux hosts),
+Download from the [Releases page](https://github.com/BBDXF/oci-metal-loader/releases): `omloader-<version>.iso` (the pure base loader; store it as `omloader/omloader-mini.iso`), `omloader-<version>-payload.cpio.gz` (required; store it as `omloader/inject/omloader-payload.cpio.gz`), `omloader-<version>-linux-amd64.tar.gz` (the static binary (delivered by the payload, not in the ISO) (delivered by the payload, not in the ISO), for scripting on other Linux hosts),
 `omloader-<version>-config.zip` (the config package: commented `boot.yaml`, `sources.yaml`, `omloader/images/` placeholder, `ventoy.json.example`, examples, schemas, `README-FIRST.txt`; unzip it into the root of the Ventoy data partition, see section 3) and `SHA256SUMS`. A development ISO can be built on demand with the manual *ISO (manual)* workflow (Actions → Run workflow → *Artifacts*); it is not built on every push.
 
     sha256sum -c --ignore-missing SHA256SUMS         # Linux/macOS (coreutils)
@@ -75,8 +75,8 @@ Two independent countdowns chain together: **Ventoy** picks the ISO, then **omlo
 1. **Ventoy side** — `ventoy/ventoy.json` on the data partition (Ventoy's own file, not omloader's; the config zip only ships `ventoy/ventoy.json.example`, so merge it by hand and never overwrite an existing `ventoy.json`):
    ```json
    {
-     "control": [ { "VTOY_DEFAULT_IMAGE": "/omloader-0.1.0.iso" }, { "VTOY_MENU_TIMEOUT": "5" } ],
-     "menu_alias": [ { "image": "/omloader-0.1.0.iso", "alias": "OCI Metal Loader" } ]
+     "control": [ { "VTOY_DEFAULT_IMAGE": "/omloader/omloader-mini.iso" }, { "VTOY_MENU_TIMEOUT": "5" } ],
+     "menu_alias": [ { "image": "/omloader/omloader-mini.iso", "alias": "OCI Metal Loader" } ]
    }
    ```
    The path must match the **real ISO file name and location** on the partition (case-sensitive, starting with `/`). Ventoy then boots it after 5 s without a key press.
@@ -96,7 +96,7 @@ Two independent countdowns chain together: **Ventoy** picks the ISO, then **omlo
 ### How the loader chooses ISO / data partition / config / store
 | What | Order (first match wins) |
 |---|---|
-| ISO | `omloader.live=`/label `OMLOADER_LIVE`/CD-ROM > iso-scan: Ventoy-looking partitions first; per partition `omloader.isofile=` > `VTOY_DEFAULT_SEARCH_ROOT` > `VTOY_DEFAULT_IMAGE` > `omloader/` dir > any `*.iso` labelled `OMLOADER_LIVE` (see [ventoy.md](ventoy.md)) |
+| ISO | `omloader.live=`/label `OMLOADER_LIVE` > any block device holding `live/live.squashfs` (CD-ROM, `/dev/mapper/*`, disks) > iso-scan: Ventoy-looking partitions first; per partition `omloader.isofile=` > `VTOY_DEFAULT_SEARCH_ROOT` > `VTOY_DEFAULT_IMAGE` > `omloader/omloader*.iso`, `/omloader.iso`, `/ISO/omloader.iso` > any `*.iso` labelled `OMLOADER_LIVE` (see [ventoy.md](ventoy.md)) |
 | Data partition | `omloader.data=` > label `VTOYDATA` > the partition holding the ISO |
 | `boot.yaml` | `omloader/boot.yaml` on the data partition > on the `OMLOADER` partition > on the ISO partition |
 | Store | `OMLOADER`-labelled ext4/xfs/btrfs partition on **any** disk > store file under `omloader/` (see [store-file.md](store-file.md)) > RAM (not persistent) |
@@ -339,6 +339,7 @@ guest_defaults:
 - VMs (kexec): the loader reads the GPT/MBR and the guest initramfs maps the whole disk as one dm-linear (`oml-<disk>`) plus one per partition (`oml-<disk>p<N>`); the store-file mapping uses the same whole-disk device, so there is no partition-vs-disk claim conflict. fstab entries (`noauto,x-systemd.automount,nofail`) are written into the guest. Containers get the loader's own mounts bind-mounted.
 - The omloader data/store partition is read-write by default (like Ventoy); set `force_rw_data: false` (or `mode: ro`) to keep it read-only, `mode: off` to hide all host disks. Never delete or move `omloader/store.img` or anything under `omloader/`.
 - NTFS needs a guest driver (`ntfs3` module or `ntfs-3g`); many distro VM kernels ship neither (install `ntfs-3g` in the image). If Windows used Fast Startup/hibernation the volume is dirty and ntfs3 refuses read-write: shut Windows down fully (or disable Fast Startup).
+- VMs: if the guest kernel lacks the module for a mapped filesystem (e.g. exfat in Ubuntu cloud kernels without `linux-modules-extra`), the loader prints a warning before kexec and adds the same hint to `README.txt` (only README is touched; boot is never blocked).
 - Global setting only (no per-image override).
 
 ### 9.5 VM root size (`vm_root_size`)
@@ -378,7 +379,7 @@ oci-metal-loader/
 ├── configs/        defaults.yaml, sources.yaml   (embedded into the binary)
 ├── schema/         omloader / image / sources JSON schemas
 ├── examples/       omloader.yaml, ubuntu-24.04/image.yaml
-├── build/          Containerfile, build-iso.sh, mk-iso-inner.sh, stage1-init, grub.cfg, live/rootfs/ (units, scripts)
+├── build/          Containerfile, build-iso.sh, mk-iso-inner.sh, stage1-init, grub.cfg, base/rootfs/ + payload/rootfs/ (units, scripts)
 ├── test/           QEMU end-to-end suites and fixtures
 ├── docs/           this guide, ventoy.md, store-file.md, sources.md, tui.md, DEVELOPMENT.md
 └── .github/workflows/   ci.yml, release.yml
@@ -427,6 +428,7 @@ OMLOADER partition (ext4/xfs/btrfs, optional)  ── mounted at /mnt/snap
 /run/omloader/{env,ui,uicfg,medium.env}  runtime state: IMAGES_ROOT, SNAPDEV, SNAPOK, STOREFILE, chosen config file, ISO host mount
 /mnt/images  /mnt/snap                 mount points of VTOYDATA and the store
 ISO: /boot/{vmlinuz,initrd.img,grub/grub.cfg,efiboot.img}  /live/{live.squashfs,omloader.squashfs}   volume label OMLOADER_LIVE
+The ISO is a pure base; the omloader payload (`make payload` -> `<data>/omloader/inject/omloader-payload.cpio.gz`, Ventoy F6 menu, Debian live only) adds omloader: see docs/ventoy.md.
 ```
 
 Config lookup order for the loader's boot decisions (first existing, valid file): `/mnt/images/omloader/boot.yaml`, `/mnt/snap/omloader/boot.yaml`, `<ISO host partition>/omloader/boot.yaml`.

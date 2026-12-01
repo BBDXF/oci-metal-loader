@@ -71,7 +71,7 @@ If someone wants to pick it up later: the only realistic route to snapshots for 
     schema/              JSON schemas: omloader.schema.json, image.schema.json, sources.schema.json
     examples/            example omloader.yaml and an image.yaml
     build/               ISO build: Containerfile (live + builder targets), build-iso.sh, mk-iso-inner.sh, stage1-init, grub.cfg,
-                         live/rootfs (units + scripts copied into the live system), version.sh, THIRD-PARTY.md, README.md
+                         base/rootfs (generic base tweaks), payload/rootfs (omloader units + scripts, built into out/omloader-payload.cpio.gz), version.sh, THIRD-PARTY.md, README.md
     test/                QEMU/KVM end-to-end suites (e2e-*.sh), fixtures, smoke-local.sh (local/CI boot check), validate-schemas.py
     docs/                this file, INSTALL(.zh-CN).md, ventoy.md, store-file.md, sources.md, tui.md
     .github/workflows/   ci.yml (fast checks), iso.yml (manual ISO build), release.yml (tag -> GitHub Release)
@@ -136,7 +136,7 @@ and the key reference in [INSTALL.md](INSTALL.md)/[INSTALL.zh-CN.md](INSTALL.zh-
 
     UEFI -> GRUB -> kernel + stage-1 initramfs (busybox + modules)          build/stage1-init
               -> live medium (label OMLOADER_LIVE): live/live.squashfs (Debian trixie userspace, zstd)
-                                                    live/omloader.squashfs (omloader binary, units, scripts)
+                                                    live/omloader.squashfs (base layer: generic tweaks; omloader itself is the separate payload)
               -> overlay (squashfs layers + tmpfs upper) -> switch_root -> systemd (PID 1)
     systemd: omloader-mounts.service   (OMLOADER ext4 -> /mnt/snap, VTOYDATA -> /mnt/images, <=15 s wait if omloader.* flags)
              omloader-autoboot.service (omloader.hook / selftest / image= : `omloader boot` -> kexec (VM) or systemctl switch-root (container))
@@ -242,7 +242,7 @@ Flow: verify sha256 -> `mount -t squashfs -o loop,ro base.squashfs /run/omloader
 `<snap-root>/<image>/<node>/{upper,work}` (on the ext4 OMLOADER partition; `work` must be on the same fs as `upper`) ->
 `mount -t overlay -o lowerdir=<parent uppers newest-first>:/run/omloader/base,upperdir=<node>/upper,workdir=<node>/work /newroot`
 -> firstboot adapter -> bind loader modules -> write `/run/omloader-switch` and return 0 (line 1 = new root, then init and args, one per line).
-The loader is a systemd system, so `omloader-autoboot.service` (`build/live/rootfs/usr/local/lib/omloader/autoboot.sh`) does the root switch:
+The loader is a systemd system, so `omloader-autoboot.service` (`build/payload/rootfs/usr/local/lib/omloader/autoboot.sh`) does the root switch:
 it writes a tiny wrapper `/.omloader/switch-init` into the new root (`#!/.omloader/busybox sh` + `exec <init> <args>`), mounts a fresh tmpfs on `<newroot>/run`
 and calls `systemctl switch-root /newroot /.omloader/switch-init`. PID 1 kills the live system's processes, moves /proc /sys /dev into the new root,
 pivots (the old live root is detached; the overlay holds private clones of its lower/upper mounts, so the OMLOADER partition stays in use) and execs the wrapper,

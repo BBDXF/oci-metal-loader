@@ -37,6 +37,8 @@ type StorageRef struct {
 	Extents []Extent `json:"extents,omitempty"`
 	// NoMount: only locate the block device (used as dm-linear backing for Extents), never mount it.
 	NoMount bool `json:"nomount,omitempty"`
+	// ExtentsErr: why the FIEMAP mapping was not usable (host-side diagnostics only, shown in errors).
+	ExtentsErr string `json:"-"`
 }
 
 // FileRef is a file on a storage.

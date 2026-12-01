@@ -171,3 +171,56 @@ func TestModuleDetectionFakeTrees(t *testing.T) {
 		t.Fatal(fs)
 	}
 }
+
+func TestExtentsHint(t *testing.T) {
+	if extentsHint([]StorageRef{{Loop: &FileRef{}}}) != "" {
+		t.Fatal("no reason, no hint")
+	}
+	h := extentsHint([]StorageRef{{Loop: &FileRef{}, ExtentsErr: "FIEMAP x: inappropriate ioctl"}})
+	if !strings.Contains(h, "mapping unavailable: FIEMAP x") {
+		t.Fatal(h)
+	}
+	if extentsHint([]StorageRef{{Loop: &FileRef{}, Extents: []Extent{{}}, ExtentsErr: "x"}}) != "" {
+		t.Fatal("extents present")
+	}
+	if _, err := ValidateExtents([]Extent{{Length: 4096, Flags: fiemapUnwritten}}, 4096); err == nil {
+		t.Fatal("unwritten must be rejected")
+	}
+}
+
+func fakeBmap(m map[uint64]uint64, calls *int) func(uint64) (uint64, error) {
+	return func(i uint64) (uint64, error) { *calls++; return m[i], nil }
+}
+
+func TestBmapExtents(t *testing.T) {
+	// contiguous: 1<<20 blocks, few calls
+	n := 0
+	ex, err := bmapExtents(1<<20, 512, func(i uint64) (uint64, error) { n++; return 1000 + i, nil }, 10)
+	if err != nil || len(ex) != 1 || ex[0].Physical != 1000*512 || ex[0].Length != (1<<20)*512 || n > 100 {
+		t.Fatalf("contig %v %v calls=%d", ex, err, n)
+	}
+	// fragmented: [0,10)->100.., [10,25)->500.., [25,26)->50
+	m := map[uint64]uint64{}
+	for i := uint64(0); i < 10; i++ {
+		m[i] = 100 + i
+	}
+	for i := uint64(10); i < 25; i++ {
+		m[i] = 500 + i - 10
+	}
+	m[25] = 50
+	n = 0
+	ex, err = bmapExtents(26, 4096, fakeBmap(m, &n), 10)
+	want := []Extent{{0, 100 * 4096, 10 * 4096, 0}, {10 * 4096, 500 * 4096, 15 * 4096, 0}, {25 * 4096, 50 * 4096, 4096, 0}}
+	if err != nil || len(ex) != 3 || ex[0] != want[0] || ex[1] != want[1] || ex[2] != want[2] {
+		t.Fatalf("frag %v %v", ex, err)
+	}
+	// hole
+	delete(m, 10) // interior holes are invisible to endpoint probing; run starts are checked
+	if _, err = bmapExtents(26, 4096, fakeBmap(m, &n), 10); err == nil {
+		t.Fatal("hole accepted")
+	}
+	// too fragmented
+	if _, err = bmapExtents(26, 4096, func(i uint64) (uint64, error) { return 10 + i*3, nil }, 5); err == nil {
+		t.Fatal("fragmentation limit")
+	}
+}

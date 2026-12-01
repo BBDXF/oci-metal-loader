@@ -11,7 +11,7 @@ RSH  = $(if $(OML_REMOTE_PASS),sshpass -e )ssh -o StrictHostKeyChecking=no
 CONTAINER_ENGINE ?= $(shell command -v podman >/dev/null 2>&1 && echo podman || echo docker)
 export CONTAINER_ENGINE
 
-.PHONY: update-base screenshots bin config-pkg test vet fmt version iso iso-local e2e-live-local sync iso-remote fixture disk e2e e2e-oci e2e-snap e2e-live e2e-ui e2e-pull e2e-ventoy e2e-ntfs e2e-storefile-guests e2e-hostdisks e2e-isoscan e2e-store e2e-tui e2e-real e2e-autoboot e2e-init e2e-vmroot e2e-quick e2e-full help licenses clean clean-remote check-remote
+.PHONY: update-base screenshots bin payload payload-extra config-pkg test vet fmt version iso iso-local e2e-live-local sync iso-remote fixture disk e2e e2e-oci e2e-snap e2e-live e2e-ui e2e-pull e2e-ventoy e2e-ntfs e2e-storefile-guests e2e-hostdisks e2e-isoscan e2e-store e2e-tui e2e-real e2e-autoboot e2e-init e2e-vmroot e2e-quick e2e-full help licenses clean clean-remote check-remote
 
 version:
 	@echo $(VERSION)
@@ -19,6 +19,16 @@ version:
 # static binary (the loader ISO and the release tarball use this)
 bin:
 	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags '$(LDFLAGS)' -o bin/omloader ./cmd/omloader
+
+# Single omloader payload (binary + build/payload/rootfs + live-boot hook + kexec extras from the built mini ISO), for the mini ISO and Debian live.
+# Needs out/omloader.iso (make iso) or ISO=/path/omloader.iso. Copy to <data>/omloader/inject/omloader-payload.cpio.gz (docs/ventoy.md).
+payload: bin
+	build/payload-extra.sh
+	mkdir -p out && bin/omloader payload -o out/omloader-payload.cpio.gz --src build/payload/rootfs --add out/payload-extra --force
+
+# only the kexec extras (out/payload-extra), also run by `make payload`
+payload-extra:
+	build/payload-extra.sh
 
 fmt:
 	@test -z "$$(gofmt -l .)" || { gofmt -l .; exit 1; }
@@ -30,7 +40,7 @@ test: fmt vet
 # ---- local ISO build (podman or docker; no remote host): out/omloader-<version>.iso + out/SHA256SUMS ----
 # Needs: podman|docker, mksquashfs (squashfs-tools). Override: CONTAINER_ENGINE=docker DEBIAN_MIRROR=http://mirrors.ustc.edu.cn/debian
 iso: iso-local
-iso-local: bin
+iso-local:
 	build/build-iso.sh
 
 # small user-facing zip (boot.yaml, sources.yaml, examples, schema, ventoy.json.example) to unzip into the Ventoy data partition
@@ -50,6 +60,7 @@ check-remote:
 
 sync: bin check-remote
 	$(SSH) 'mkdir -p ~/$(OML_RDIR)/bin'
+	@test ! -f out/omloader-payload.cpio.gz || cat out/omloader-payload.cpio.gz | $(SSH) 'mkdir -p ~/$(OML_RDIR)/out && cat > ~/$(OML_RDIR)/out/omloader-payload.cpio.gz'
 	tar -c build test configs VERSION | $(SSH) 'cd ~/$(OML_RDIR) && tar -x'
 	cat bin/omloader | $(SSH) 'cat > ~/$(OML_RDIR)/bin/omloader.new && chmod +x ~/$(OML_RDIR)/bin/omloader.new && mv ~/$(OML_RDIR)/bin/omloader.new ~/$(OML_RDIR)/bin/omloader'
 

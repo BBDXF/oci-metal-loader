@@ -127,6 +127,93 @@ Alpha。已经可用的：LXD 虚拟机和容器启动、快照、数据卷、�
 **限制：** **不支持 UEFI Secure Boot**，必须关闭。omloader 刻意与 Ventoy 绑定：把 `omloader.iso` 放到 Ventoy U 盘上即可（没有 `omloader install`）。
 Docker/OCI 镜像（`pull docker:`、`import oci-*`、`type: oci`）是**实验性功能，默认开启**：需要带 systemd 或 shell 的镜像，不支持端口映射，代理支持不均衡（它们是应用镜像，不是完整系统）。关闭方法：在 `omloader.yaml` 设 `experimental.oci_images: false`，或 `OML_EXPERIMENTAL=off`，或内核参数 `omloader.experimental=off`。更详细的说明和全部已知限制见 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)。
 
+## 最佳实践
+
+均为建议而非硬性规定。涉及真实硬件的说法标注 *（未测试）*。
+
+**U 盘目录布局**（完整说明见 [docs/INSTALL.zh-CN.md](docs/INSTALL.zh-CN.md)“U 盘上”一节）：
+
+```text
+分区 1：数据分区（exFAT/NTFS，标签 VTOYDATA）  -> 加载器中的 /mnt/images
+├── ventoy/
+│   ├── ventoy.json                  Ventoy 配置：VTOY_DEFAULT_IMAGE "F6>omloader mini (...)"，VTOY_SECONDARY_BOOT_MENU "0"
+│   └── ventoy_grub.cfg              F6 菜单：mini（默认）+ Debian live ISO
+└── omloader/                        加载器的全部内容
+    ├── omloader-mini.iso            纯基础系统（Debian 13 内核/驱动/工具 + stage 1）
+    ├── inject/omloader-payload.cpio.gz   omloader payload（二进制、脚本、unit、TUI、额外工具）；必需
+    ├── lives/*.iso                  可选：Debian live 13 ISO（备选基础系统；不支持 Ubuntu）
+    ├── boot.yaml                    全局配置（default_image、guest_defaults 等）
+    ├── sources.yaml                 自定义镜像源/镜像站
+    ├── console.conf                 可选：控制台字体
+    ├── firmware/                    可选：额外固件（路径同 /lib/firmware）
+    ├── last-boot                    上次启动的镜像/快照（TUI 写入）
+    ├── images/<名称>/               每个镜像一个目录
+    │   ├── image.yaml               镜像定义
+    │   └── base.raw | base.squashfs 基础文件：lxd-vm 为 raw 磁盘，lxd-container 为 squashfs（只读，永不修改）
+    └── store.img                    可选：没有 OMLOADER 分区时使用的 ext4 store 文件（标签 OMLOADER）
+
+分区 2（可选，推荐）：ext4，标签 OMLOADER   -> 加载器中的 /mnt/snap
+├── snapshots/<镜像>/                tree.json、<id>.cow（VM 层）或 <id>/{upper,work}（容器层）、in-use.json
+├── data/<镜像>/<卷>                 持久数据卷（目录，或 <卷>.img）
+├── cache/                           下载缓存（blob、目录索引、*.part）
+└── omloader/                        可选配置副本（boot.yaml、sources.yaml、console.conf）
+```
+
+**基础系统与 payload**
+- 默认使用 **mini**；仅当新硬件需要更新的内核/固件时才用 Debian live ISO *（未测试）*。详见 [docs/ventoy.md](docs/ventoy.md)。
+- payload 只有一个文件，版本须与 mini ISO 一致（一起重建：`make iso payload`）。下载后用 `sha256sum` 校验。
+
+**底座选择：omloader-mini.iso 还是 Debian live ISO**
+
+发布包只含 `omloader-mini.iso`（+ config zip + payload）；Debian live ISO 需自行下载。机制见 [docs/ventoy.md](docs/ventoy.md)。
+
+| | omloader-mini.iso（默认） | Debian live 13 ISO（自行下载） |
+|---|---|---|
+| 大小 / 启动 | 约 290 MB，启动快、占内存少 | 更大，启动较慢，占内存多 |
+| 测试 | 自有底座，有 e2e 覆盖 | 仅手工测试（已测：`debian-live-13.8.0-amd64-xfce.iso`） |
+| 启动入口 | Ventoy 主菜单或 F6 | 仅 F6 菜单 |
+| payload | 经 GRUB（F6），或由 stage 1 从数据分区读取 | 仅经 GRUB（F6） |
+| 工具 | 自带 kexec、qemu-img、kpartx、sgdisk | payload 在缺失时补上 |
+| 内核 | Debian 13，6.12 | Debian 13，6.12（仅当 Debian 提供更新内核时才更新） |
+| 固件 | 仅精选集合：firmware-linux-free、amd/intel 显卡、bnx2/bnx2x、misc-nonfree、realtek（无 iwlwifi/atheros/brcm 无线） | Debian live 自带固件集 |
+| NTFS 数据分区 | 内核 ntfs3（ntfs-3g 回退） | 启动早期用 ntfs-3g（store 映射未测试） |
+
+*mini 缺固件：*把文件放进 `<数据分区>/omloader/firmware/`（路径同 `/lib/firmware`）。启动时它会只读叠加到 `/lib/firmware`，并对日志里出现 `Direct firmware load ... failed` 的驱动重载一次。GPU 驱动（amdgpu、i915、nouveau、xe、radeon）不会被重载，其固件必须在 ISO 里，放在此目录无效。
+
+*何时改用 Debian live ISO：*mini 中硬件未识别（网卡、无线、显卡、存储控制器；`dmesg | grep -i firmware` 显示加载失败）且 `omloader/firmware/` 无效；需要更新的内核；或排障时要与原版 Debian 对比 *（真实硬件未测试）*。
+
+*步骤：*
+1. 从 <https://www.debian.org/CD/live/> 下载官方 amd64 Debian 13 "trixie" live ISO，并用 `SHA256SUMS` 校验。xfce 以外的版本预期可用但未测试。
+2. 复制到 `<数据分区>/omloader/lives/`（任意 `*.iso` 文件名，不含空格）。确认已安装 `ventoy/ventoy_grub.cfg`，且存在 `omloader/inject/omloader-payload.cpio.gz`（缺失时菜单会打印路径与修复提示并等待）。
+3. 启动后在 Ventoy 中按 **F6**（不操作则启动默认的 mini），选择 `omloader live: <路径>`。它启动到控制台（不启动桌面），omloader TUI 在 tty1/串口。
+4. 底座由 Ventoy F6 菜单里选的条目决定，`boot.yaml` 中没有对应设置。
+
+*限制：*仅支持 Debian（Ubuntu casper 不支持：其 initrd 缺 exfat）；仅 F6 菜单，不出现在 Ventoy 主列表。
+
+**快照存储：`store.img` 或 `OMLOADER` 分区**
+- exFAT/NTFS 数据分区上的 `store.img` 对 **VM 和容器**客户机都可用，适合只有一个 Ventoy 分区、不想重新分区的情况。
+- 长期使用推荐 **`OMLOADER` ext4 分区**，理由是健壮性与性能（日志、断电、无需 exFAT 预分配、空间更易管理），而不是兼容性。
+- 创建方法：安装 Ventoy 时用 Ventoy2Disk 的“预留空间”在盘尾留出空间，再 `mkfs.ext4 -L OMLOADER /dev/sdX3`；也可用第二块磁盘。加载器按标签在任意磁盘上找到它并挂载到 `/mnt/snap`。
+- 它存放所有**会变化**的内容：快照层（COW / overlay upper）、数据卷、下载缓存。exFAT 数据分区只放**静态**内容：ISO、payload、`boot.yaml`，以及镜像基础文件（`base.raw`/`base.squashfs`，从不写入）。
+- 容量估算（建议）：exFAT 没有稀疏文件，基础文件按完整大小占用，VM 镜像按完整虚拟大小计（数 GiB；加载器会把根扩到 `vm_root_size`，默认 20G，但只发生在稀疏的 COW 中，不会增大基础文件），容器按 squashfs 大小计（数百 MiB 到约 1-2 GiB）。OMLOADER 分区按每个镜像每个快照预计的改动量（VM 的 COW 写入量；容器的 overlay upper）再加 20-30% 余量（缓存与数据卷）。VM 根盘写满 20G 虚拟盘时 COW 最多需要 20G。使用 `store.img` 时同样的空间来自 exFAT 分区，且预分配的 store 会立即占满全部大小。
+- 示例，64 GB U 盘 *（数字仅为示意，未测试）*：数据分区约 28 GB（ISO 约 2 GB，payload < 100 MB，3-4 个镜像每个 3-8 GB），OMLOADER ext4 约 32 GB，约 4 GB 保留。128 GB：约 48 GB 数据 / 约 76 GB OMLOADER。留几 GiB 空闲；COW 层写满会导致客户机故障。
+
+**内核要求：谁需要哪些模块**
+- 基础内核（mini = Debian 13，以及 Debian live 13；均为 6.12）提供 `exfat`、`ntfs3`（或 ntfs-3g）、`dm`、`loop`。**容器客户机运行在基础内核上**，自己无法添加模块，完全依赖基础内核；使用自带的基础系统时，容器可正常使用 `store.img` 和 Windows（exFAT/NTFS）主机分区（`store.img` 已由 `make e2e-store` 验证）。
+- **VM 客户机**使用自己的内核：`store.img` 通过 FIEMAP（exFAT 在 6.12 无 FIEMAP 时回退 FIBMAP）+ dm-linear 映射，与客户机内核无关。但在 VM 内访问 Windows 分区（`host_disks`）取决于客户机内核：较新的内核在基础模块里自带 exfat，旧内核/云内核可能没有。omloader 会在启动 VM 前打印缺少哪个模块。上游：exfat 自 5.7、ntfs3 自 5.15 进入主线，但发行版是否把它们放进基础模块各不相同。
+
+| 场景 | 使用的内核 | 状态 |
+|---|---|---|
+| 容器 + `store.img` / Windows 分区 | 基础内核（6.12） | 可用（store.img 已由 e2e-store 验证） |
+| VM + `store.img` | 不需要（FIEMAP/FIBMAP + dm-linear） | 可用，与客户机内核无关 |
+| VM + Windows 分区，Ubuntu 26.10（内核 7.x） | 客户机 | 自带 exfat，已验证 |
+| VM + Windows 分区，Ubuntu 24.04 云内核（6.8） | 客户机 | 缺 exfat：`sudo apt install linux-modules-extra-$(uname -r)`（NTFS 用 ntfs-3g），已验证 |
+| VM，其他发行版 | 客户机 | 未测试 |
+
+**其他**
+- NTFS 读写需关闭 Windows 快速启动。
+- 客户机运行期间不要改动 `omloader/` 下的文件。
+
 ## 文档
 
 - [docs/INSTALL.zh-CN.md](docs/INSTALL.zh-CN.md)（[English](docs/INSTALL.md)）— 安装、配置参考、目录布局、命令行、FAQ

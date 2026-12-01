@@ -37,7 +37,7 @@ jobs:
         with:
           go-version-file: go.mod
       - name: Host tools
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends squashfs-tools zip
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends squashfs-tools zip libarchive-tools xorriso binutils
       - name: Test
         run: |
           test -z "$(gofmt -l .)"
@@ -47,11 +47,13 @@ jobs:
         run: |
           export OML_VERSION="${TAG#v}"
           make iso
+          make payload ISO="$PWD/out/omloader-$OML_VERSION.iso"
           echo "VERSION=$OML_VERSION" >> "$GITHUB_ENV"
       - name: Package
         run: |
           mkdir -p dist
           cp out/omloader-${VERSION}.iso out/omloader-${VERSION}-packages.txt dist/
+          cp out/omloader-payload.cpio.gz dist/omloader-${VERSION}-payload.cpio.gz
           tar -C bin -czf dist/omloader-${VERSION}-linux-amd64.tar.gz omloader
           OML_VERSION="$VERSION" build/mk-config-pkg.sh && cp out/omloader-${VERSION}-config.zip dist/
           (cd dist && sha256sum * > SHA256SUMS && cat SHA256SUMS)
@@ -65,11 +67,14 @@ jobs:
           prerelease: ${{ env.PRERELEASE == 'true' }}
           generate_release_notes: true
           body: |
+            **Two files are required**: the pure base ISO `omloader-${{ env.VERSION }}.iso` (copy it to the Ventoy data partition as `omloader/omloader-mini.iso`; the F6 menu expects that path) and `omloader-${{ env.VERSION }}-payload.cpio.gz` (copy it to `<data>/omloader/inject/omloader-payload.cpio.gz`). Unzip `omloader-${{ env.VERSION }}-config.zip` into the data partition root (includes `ventoy/ventoy_grub.cfg`, `ventoy.json.example`). Details: [docs/ventoy.md](https://github.com/BBDXF/oci-metal-loader/blob/${{ env.TAG }}/docs/ventoy.md).
+
             Debian live base: see `omloader version --long` in the live system, `omloader-release` at the ISO root, and the attached `omloader-${{ env.VERSION }}-packages.txt`.
           fail_on_unmatched_files: true
           files: |
             dist/omloader-${{ env.VERSION }}.iso
             dist/omloader-${{ env.VERSION }}-packages.txt
+            dist/omloader-${{ env.VERSION }}-payload.cpio.gz
             dist/omloader-${{ env.VERSION }}-linux-amd64.tar.gz
             dist/omloader-${{ env.VERSION }}-config.zip
             dist/SHA256SUMS

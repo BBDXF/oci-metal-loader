@@ -34,6 +34,17 @@ mkdir -p /mnt/snap /mnt/images /run/omloader
 MAXTRY=1
 for k in omloader.image omloader.hook omloader.selftest; do [ -n "$(arg $k)" ] && MAXTRY=30; done
 . /run/omloader/medium.env 2>/dev/null   # MEDIUM_HOST_DEV/MNT/FS: written by stage 1 when the ISO is a file (Ventoy, iso-scan)
+# Injected live boot (Debian live-boot, F6 menu): no stage 1, so no medium.env. live-boot's findiso= mounts the partition holding the
+# ISO file (ro) on /run/live/findiso: derive the same variables from it (MEDIUM_LIVE=1: hmount remounts it rw and bind-mounts it).
+if [ -z "$MEDIUM_VIA" ] && mountpoint -q /run/live/findiso 2>/dev/null; then
+  _d=$(findmnt -n -o SOURCE /run/live/findiso 2>/dev/null); _f=$(findmnt -n -o FSTYPE /run/live/findiso 2>/dev/null)
+  if [ -b "$_d" ]; then
+    MEDIUM_VIA=iso-scan; MEDIUM_LIVE=1; MEDIUM_HOST_DEV=$_d; MEDIUM_HOST_FS=$_f; MEDIUM_HOST_MNT=/run/live/findiso; MEDIUM_HOST_RW=0
+    MEDIUM_HOST_DRV=$_f; MEDIUM_ISO=$(arg findiso)
+    printf 'MEDIUM_VIA=iso-scan\nMEDIUM_LIVE=1\nMEDIUM_HOST_DEV=%s\nMEDIUM_HOST_FS=%s\nMEDIUM_HOST_MNT=%s\nMEDIUM_HOST_RW=0\nMEDIUM_HOST_DRV=%s\nMEDIUM_ISO=%s\n' \
+      "$_d" "$_f" "$MEDIUM_HOST_MNT" "$_f" "$MEDIUM_ISO" > /run/omloader/medium.env
+  fi
+fi
 HOSTDEV=; [ "$MEDIUM_VIA" = iso-scan ] && [ -b "$MEDIUM_HOST_DEV" ] && HOSTDEV=$MEDIUM_HOST_DEV
 resolve_dev() { case "$1" in LABEL=*) blkid -L "${1#LABEL=}";; UUID=*) blkid -U "${1#UUID=}";; *) echo "$1";; esac 2>/dev/null; }
 DATAARG=$(arg omloader.data)
@@ -77,7 +88,11 @@ if [ -n "$IMGDEV" ]; then
   # ntfs-3g is a FUSE daemon that must outlive `systemctl switch-root` (container handoff) and the guest's shutdown
   # killall: systemd spares processes whose argv[0] starts with '@' ("root storage daemon" convention).
   # The ISO's host partition was already mounted by stage 1 (an NTFS one by ntfs-3g, which cannot be mounted twice): reuse it.
-  hmount() { if [ "$IMGDEV" = "$HOSTDEV" ] && [ "$T" = ntfs ] && mountpoint -q "$MEDIUM_HOST_MNT"; then
+  hmount() { if [ "$MEDIUM_LIVE" = 1 ] && [ "$IMGDEV" = "$HOSTDEV" ] && mountpoint -q "$MEDIUM_HOST_MNT"; then
+      # live-boot's findiso mount is read-only: remount rw for a rw request (best effort), then expose it on /mnt/images
+      if [ "$1" != "ro,noatime" ]; then mount -o remount,rw "$MEDIUM_HOST_MNT" || return 1; MEDIUM_HOST_RW=1; sed -i 's/^MEDIUM_HOST_RW=.*/MEDIUM_HOST_RW=1/' /run/omloader/medium.env; fi
+      mount --bind "$MEDIUM_HOST_MNT" /mnt/images
+    elif [ "$IMGDEV" = "$HOSTDEV" ] && [ "$T" = ntfs ] && mountpoint -q "$MEDIUM_HOST_MNT"; then
       grep -q " $MEDIUM_HOST_MNT .* ro[ ,]" /proc/mounts && [ "$1" != "ro,noatime" ] && { echo "host mounted read-only by stage 1" >&2; return 1; }
       mount --bind "$MEDIUM_HOST_MNT" /mnt/images
     elif [ "$MT" = ntfs-3g ]; then bash -c 'exec -a @ntfs-3g /usr/bin/ntfs-3g "$@"' ntfs-3g "$IMGDEV" /mnt/images -o "$1"; else mount -t "$MT" -o "$1" "$IMGDEV" /mnt/images; fi; }

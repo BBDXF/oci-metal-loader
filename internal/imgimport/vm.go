@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"gopkg.in/yaml.v3"
@@ -70,8 +71,8 @@ func importLXDVM(o Options, tmp string) (map[string]any, error) {
 		}
 	}
 	raw := filepath.Join(tmp, "base.raw")
-	if _, err := o.Runner.Run("qemu-img", "convert", "-O", "raw", disk, raw); err != nil {
-		return nil, err
+	if out, err := o.Runner.Run("qemu-img", "convert", "-O", "raw", disk, raw); err != nil {
+		return nil, convertError(err, out, raw)
 	}
 	y := map[string]any{"name": o.Name, "type": "lxd-vm", "format": "raw", "base": "base.raw",
 		"snapshots": map[string]any{"mode": "dm-snapshot"}}
@@ -239,4 +240,22 @@ func FindKernel(root string) (kernel, initrd string, ok bool) {
 		}
 	}
 	return "", "", false
+}
+
+// convertError puts the cause first (the TUI truncates long lines): qemu-img's own output, and a free-space hint on ENOSPC.
+func convertError(err error, out, raw string) error {
+	msg := strings.TrimSpace(out)
+	if msg == "" {
+		msg = err.Error()
+	}
+	msg = strings.Join(strings.Fields(msg), " ")
+	if strings.Contains(msg, "No space left") || strings.Contains(msg, "ENOSPC") {
+		var st syscall.Statfs_t
+		free := "?"
+		if syscall.Statfs(filepath.Dir(raw), &st) == nil {
+			free = fmt.Sprintf("%.1f MiB", float64(st.Bavail)*float64(st.Bsize)/1048576)
+		}
+		return fmt.Errorf("qemu-img convert failed: %s (out of space on %s, %s free; a raw VM disk is its full virtual size: free space or grow the images partition, or set --tmp to a larger filesystem)", msg, filepath.Dir(raw), free)
+	}
+	return fmt.Errorf("qemu-img convert failed: %s", msg)
 }

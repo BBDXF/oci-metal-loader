@@ -48,6 +48,33 @@ boot:
 Without `omloader.image=` on the kernel command line `autoboot.sh` reads this file (`omloader config get boot.default_image` etc.), prints the countdown, then runs
 `omloader boot` as if `omloader.image=` had been given. A kernel `omloader.image=` always wins. `omloader config get [-c FILE] KEY` prints any resolved config value (lists one per line).
 
+## F6 menu: mini / live (dual-layer boot, Debian only)
+Architecture: `omloader-mini.iso` is a pure **base** (kernel, drivers, firmware, base tools, stage 1; like a Debian live). Everything omloader-specific
+(binary, `mounts.sh`, `autoboot.sh`, units, autologin, banner; `build/payload/rootfs`) is one **payload** overlay, `omloader-payload.cpio.gz`
+(`make payload`; gzip newc cpio), applied identically on the mini base and on a Debian live. Only **Debian** live ISOs are supported as third-party live.
+Copy `build/config-pkg/ventoy/ventoy_grub.cfg` to `<data>/ventoy/ventoy_grub.cfg`. It only opens on **F6**; the Ventoy main menu is unchanged.
+```text
+<data>/ventoy/ventoy_grub.cfg
+<data>/omloader/omloader-mini.iso                   # entry 0 (default, timeout 8 s: edit "set timeout")
+<data>/omloader/lives/*.iso                         # Debian live ISOs, one entry per ISO found at menu time
+<data>/omloader/inject/omloader-payload.cpio.gz     # make payload -> out/omloader-payload.cpio.gz
+```
+- **mini** (first F6 entry): GRUB loop-mounts the ISO, loads `/boot/vmlinuz` + `/boot/initrd.img` with `omloader.isofile=<path>` and the payload as an extra initrd.
+  Stage 1 finds the ISO, and before `switch_root` copies `/omloader-payload/root` into the new root. Booting the ISO *without* GRUB's help (plain Ventoy normal mode)
+  still works: stage 1 then reads `<data>/omloader/inject/omloader-payload.cpio.gz` from the partition holding the ISO (busybox gunzip+cpio).
+- **live** (one F6 entry per ISO; Debian live-boot): `/live/vmlinuz` + `/live/initrd.img` with `boot=live components findiso=<path>`, payload as extra initrd.
+  The payload carries `scripts/live-bottom/{zz-omloader,ORDER}`; the hook copies `root/.` into the live root and writes `/etc/omloader-injected` (`mode=live`, `base=debian|mini`).
+  The Debian desktop is not started (`systemd.unit=multi-user.target`): tty1 shows the omloader TUI.
+  Debian live has no `kexec`: `make payload` (after `make iso`, or `ISO=/path/omloader.iso make payload`) extracts kexec + its libs (not glibc) from the mini ISO into `out/payload-extra/` (`build/payload-extra.sh`, rootless; needs xorriso or bsdtar, unsquashfs, readelf) and adds them to the single `out/omloader-payload.cpio.gz` (`omloader payload --add`), used for both the mini ISO and Debian lives.
+- The payload also carries add-on tools for bases lacking them (`kexec`, `qemu-img`, `kpartx`, `sgdisk`), copied per file and never overwriting base files.
+  Ubuntu casper live ISOs are not supported (their initrd lacks exfat). Container guests use the base kernel; VM guests use their own kernel. The loader sets console loglevel 4 before switch-root.
+- **Missing payload is an error, never a silent fallback.** GRUB: path + fix hint, wait for Enter, return. Stage 1 (no payload anywhere): message on the console and in `/etc/issue`/`/etc/motd`,
+  then the bare base boots with a plain getty (root, empty password, **no autologin**, no omloader). The payload adds the autologin drop-ins.
+- `build/config-pkg/ventoy/ventoy.json.example` opens the F6 menu automatically: `"VTOY_DEFAULT_IMAGE": "F6>omloader mini (/omloader/omloader-mini.iso)"` + `VTOY_MENU_TIMEOUT` + `"VTOY_SECONDARY_BOOT_MENU": "0"`.
+  The text after `F6>` is the **fixed** title of the first menu entry in `ventoy_grub.cfg` and must stay in sync with it (change both together).
+- Bare base without payload: root has an **empty password** (plain getty, no autologin) so the base is a usable debug shell when the payload is missing.
+- The last entry (`VTOY_RET`, or Esc) returns to the Ventoy main menu.
+
 ## Findings (Ventoy 1.1.17, OVMF)
 - **Normal mode: works.** Ventoy loads the ISO's EFI bootloader (our standalone GRUB), which loads kernel+initrd from the virtual CD. The kernel sees only the real disk; stage 1 iso-scan finds the ISO file.
 - **GRUB2 mode: works.** Ventoy's GRUB loop-mounts the ISO and runs our `/boot/grub/grub.cfg`; same iso-scan.

@@ -1,16 +1,15 @@
 #!/bin/bash
 # Runs INSIDE the builder container (= live image + ISO tools). /work is the bind-mounted tree.
-# Inputs: /work/out/live.squashfs, /work/bin/omloader, /work/build/{stage1-init,grub.cfg,live/rootfs}
+# Inputs: /work/out/live.squashfs, /work/build/{stage1-init,grub.cfg,base/rootfs}. The ISO is a pure BASE: no omloader binary/payload
+# (those come from the payload cpio: `make payload`, build/payload/rootfs).
 set -euo pipefail
 W=/work; R=/tmp/rd; OUT=$W/out; ISO=/tmp/iso; X=/tmp/extra
 KVER=$(ls /lib/modules | head -1)
 [ -s $OUT/live.squashfs ] || { echo "missing $OUT/live.squashfs"; exit 1; }
 
-# ---- omloader.squashfs: our files on top of the Debian layer (binary, units, scripts, config) ----
+# ---- omloader.squashfs (base layer): generic base tweaks (build/base/rootfs) + base info on top of the Debian layer ----
 rm -rf $X; mkdir -p $X
-cp -a $W/build/live/rootfs/. $X/
-install -D -m755 $W/bin/omloader $X/usr/local/bin/omloader
-install -D -m644 $W/configs/sources.yaml $X/etc/omloader/sources.yaml   # sources + mirrors catalog (docs/sources.md); override: <data partition>/omloader/sources.yaml
+cp -a $W/build/base/rootfs/. $X/
 # base info: static part from the live layer (build/gen-base-info.sh) + build-time keys -> /etc/omloader-release, packages.txt
 BD=$(date -u -d "@${SOURCE_DATE_EPOCH:-$(date +%s)}" +%Y-%m-%d)
 mkdir -p $X/etc $X/usr/share/omloader
@@ -31,6 +30,7 @@ addbin() { local p; p=$(command -v "$1" 2>/dev/null) || { echo "skip $1"; return
 for b in mount umount blkid losetup kmod; do addbin $b; done
 # ntfs-3g (FUSE) as the FALLBACK for an ISO on an NTFS partition (stage 1 prefers in-kernel ntfs3): installed as "@ntfs-3g" (see stage1-init)
 p=$(readlink -f "$(command -v ntfs-3g)"); cp -L "$p" "$R/usr/bin/@ntfs-3g"; addlibs "$p"; ln -sf /proc/mounts $R/etc/mtab
+for a in cpio gunzip; do [ -e $R/usr/bin/$a ] || { echo "busybox lacks applet $a (stage 1 needs it to unpack the payload)"; exit 1; }; done
 ln -sf kmod $R/usr/bin/modprobe; ln -sf kmod $R/usr/bin/depmod; ln -sf kmod $R/usr/bin/insmod
 cp -L /lib64/ld-linux-x86-64.so.2 $R/usr/lib64/ 2>/dev/null || { mkdir -p $R/usr/lib64; cp -L /lib64/ld-linux-x86-64.so.2 $R/usr/lib64/; }
 # modules needed to find and assemble the live medium (everything else is loaded by udev inside the live system)

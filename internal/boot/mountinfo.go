@@ -104,6 +104,7 @@ func (t *storageTracker) ref(file string, rw bool) (FileRef, error) {
 		// storage is recorded first (and must be writable: the loop device writes into the file).
 		var loopFile *FileRef
 		var exts []Extent
+		var extErr string
 		if strings.HasPrefix(m.Source, "/dev/loop") {
 			bo, err := t.r.Run("losetup", "--noheadings", "-O", "BACK-FILE", m.Source)
 			if err != nil {
@@ -119,8 +120,10 @@ func (t *storageTracker) ref(file string, rw bool) (FileRef, error) {
 			}
 			loopFile = &hr
 			if !t.dryFake {
-				if ex, size, err := FileExtents(bf); err == nil {
-					if v, err := ValidateExtents(ex, size); err == nil {
+				ex, size, err := FileExtents(bf)
+				if err == nil {
+					var v []Extent
+					if v, err = ValidateExtents(ex, size); err == nil {
 						exts = v
 						for _, h := range t.list {
 							if h.ID == hr.Storage {
@@ -129,13 +132,16 @@ func (t *storageTracker) ref(file string, rw bool) (FileRef, error) {
 						}
 					}
 				}
+				if err != nil {
+					extErr = err.Error()
+				}
 			}
 		}
 		out, err := t.r.Run("blkid", "-o", "export", m.Source)
 		if err != nil {
 			return FileRef{}, err
 		}
-		s = &StorageRef{ID: fmt.Sprintf("s%d", len(t.list)), Root: m.Root, Loop: loopFile, Extents: exts}
+		s = &StorageRef{ID: fmt.Sprintf("s%d", len(t.list)), Root: m.Root, Loop: loopFile, Extents: exts, ExtentsErr: extErr}
 		for _, ln := range strings.Split(out, "\n") {
 			k, v, _ := strings.Cut(strings.TrimSpace(ln), "=")
 			switch k {

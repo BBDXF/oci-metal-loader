@@ -73,7 +73,9 @@ multi-GB zero fill anyway or fail on write when the partition is full). On ext4/
 - `omloader store grow` is offline (detached from the loader). Do not copy the file while a guest is running.
 - Guest VM path: the guest initramfs mounts the host partition **read-write**, attaches the store file through `losetup` and mounts it, then builds the
   dm-snapshot stack as usual. It needs `loop` and the host fs driver (`exfat`/`ntfs3`/`vfat`/...) and `ext4` from the **guest's own kernel modules**; if one
-  is missing `omloader boot` fails with a message naming the module. A guest kernel without `ntfs3` cannot use a store on NTFS (exFAT is fine).
+  is missing `omloader boot` fails with a message naming the module. A store on exFAT/NTFS is mapped by the loader instead (FIEMAP, falling back to FIBMAP because exFAT on kernel 6.12 has no FIEMAP) and attached as a dm-linear device, so the
+  guest kernel needs **no** `exfat`/`ntfs3`/`loop` module for the store itself; if mapping fails the error names the reason. The store file must therefore be preallocated and never moved while a guest runs.
+  Host *disks* seen inside a VM guest still need the guest's own fs module (see docs/INSTALL.md, e.g. Ubuntu 24.04 cloud kernel: `sudo apt install linux-modules-extra-$(uname -r)`).
 
 ## The Ventoy `.dat` convention
 

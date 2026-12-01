@@ -48,6 +48,9 @@ RUN curl -fsSL -o /tmp/crane.tgz "https://github.com/google/go-containerregistry
 COPY gen-base-info.sh /tmp/gen-base-info.sh
 RUN BASE_IMAGE=debian:$DEBIAN_RELEASE DEBIAN_MIRROR=$DEBIAN_MIRROR sh /tmp/gen-base-info.sh && rm -f /tmp/gen-base-info.sh
 
+# base = plain getty (no autologin; the payload adds it): root has an EMPTY password so the bare base is usable on tty1/ttyS0 (live medium, no persistent state)
+RUN passwd -d root
+
 FROM live AS builder
 RUN apt-get update && apt-get install -y --no-install-recommends \
       grub-efi-amd64-bin grub-common xorriso mtools dosfstools cpio xz-utils \

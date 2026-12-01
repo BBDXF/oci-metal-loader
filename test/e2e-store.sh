@@ -104,7 +104,7 @@ guest b1 omlfixture ""
 grep -q OMLOADER_GUEST_OK $W/b1.clean || grep -q OMLOADER_COUNTER $W/b1.clean
 store_in b1 && pass "b1: loader mounted the store file" || fail "b1: no store file in the loader"
 eq "$(val b1 OMLOADER_COUNTER)" 1 "b1: VM VM current counter 1 (kexec guest, COW in the store file)"
-grep -q 'OMLOADER_GUEST: storage s[0-9]: store file .* attached as /dev/loop' $W/b1.clean && pass "b1: guest initramfs attached the store file (nested loop storage)" || fail "b1: no guest-side store attach"
+grep -q 'OMLOADER_GUEST: storage s[0-9]: store file .*\(attached as /dev/loop\|mapped by [0-9]* extents on .* as /dev/mapper/oml-store\)' $W/b1.clean && pass "b1: guest initramfs attached the store file (loop or dm extent map)" || fail "b1: no guest-side store attach"
 guest b2 omlfixture ""
 eq "$(val b2 OMLOADER_COUNTER)" 2 "b2: VM current counter 2: dm-snapshot COW persisted in the store file"
 hook hb1 "omloader.store=off" <<'BODY'

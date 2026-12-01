@@ -1,4 +1,8 @@
 {
-  "control": [ { "VTOY_DEFAULT_IMAGE": "/omloader/omloader-<version>.iso" }, { "VTOY_MENU_TIMEOUT": "5" } ],
+  "control": [
+    { "VTOY_DEFAULT_IMAGE": "F6>omloader mini (/omloader/omloader-mini.iso)" },
+    { "VTOY_MENU_TIMEOUT": "5" },
+    { "VTOY_SECONDARY_BOOT_MENU": "0" }
+  ],
   "menu_alias": [ { "image": "/omloader/omloader-<version>.iso", "alias": "OCI Metal Loader" } ]
 }

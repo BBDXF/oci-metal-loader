@@ -221,3 +221,17 @@ func missingStoreModules(r Runner, root, kver string, st []StorageRef) []string 
 	}
 	return miss
 }
+
+// extentsHint explains why the FIEMAP/dm-linear path (which needs no guest modules) was not used.
+func extentsHint(st []StorageRef) string {
+	for _, s := range st {
+		if s.Loop != nil && len(s.Extents) == 0 && s.ExtentsErr != "" {
+			h := "; FIEMAP/FIBMAP mapping unavailable: " + s.ExtentsErr
+			if strings.Contains(s.ExtentsErr, "unwritten") || strings.Contains(s.ExtentsErr, "sparse") || strings.Contains(s.ExtentsErr, "hole") {
+				h += " (recreate the store file so it is fully written, e.g. OMLOADER_ALLOC=zero)"
+			}
+			return h
+		}
+	}
+	return ""
+}

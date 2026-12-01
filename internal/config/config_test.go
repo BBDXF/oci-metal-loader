@@ -183,6 +183,14 @@ func TestDefaultGuestAccounts(t *testing.T) {
 	}
 }
 
+func TestBootModeRemoved(t *testing.T) {
+	// the base (mini / Debian live) is chosen by the Ventoy F6 menu; boot.mode no longer exists
+	g := write(t, "mode.yaml", "boot:\n  mode: live\n")
+	if _, err := Load(g, ""); err == nil || !strings.Contains(err.Error(), "mode") {
+		t.Errorf("boot.mode must be rejected as unknown: %v", err)
+	}
+}
+
 func TestGuestInitDefaults(t *testing.T) {
 	r, err := Load("", "")
 	if err != nil {
