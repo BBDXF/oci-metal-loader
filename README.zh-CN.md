@@ -127,6 +127,22 @@ Alpha。已经可用的：LXD 虚拟机和容器启动、快照、数据卷、�
 **限制：** **不支持 UEFI Secure Boot**，必须关闭。omloader 刻意与 Ventoy 绑定：把 `omloader.iso` 放到 Ventoy U 盘上即可（没有 `omloader install`）。
 Docker/OCI 镜像（`pull docker:`、`import oci-*`、`type: oci`）是**实验性功能，默认开启**：需要带 systemd 或 shell 的镜像，不支持端口映射，代理支持不均衡（它们是应用镜像，不是完整系统）。关闭方法：在 `omloader.yaml` 设 `experimental.oci_images: false`，或 `OML_EXPERIMENTAL=off`，或内核参数 `omloader.experimental=off`。更详细的说明和全部已知限制见 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)。
 
+## 最佳实践
+
+除特别说明外均未在真实硬件上测试。
+
+```text
+<数据分区>/
+├── ventoy/{ventoy.json, ventoy_grub.cfg}
+└── omloader/{omloader-mini.iso, inject/omloader-payload.cpio.gz, lives/*.iso, boot.yaml, images/, store.img}
+```
+- 默认使用 **mini** 基础系统；仅当新硬件需要更新的内核/固件时才用 Debian live ISO（放 `omloader/lives/`）*（真实硬件未测试）*。详见 [docs/ventoy.md](docs/ventoy.md)。
+- payload 只有一个文件，版本须与 mini ISO 一致（一起重建：`make iso payload`）。下载后用 `sha256sum` 校验。
+- 快照：真实硬件上优先用 `OMLOADER` ext4 分区 *（未测试）*。store 文件也可用（exFAT 上经 FIBMAP 映射），但须预分配且不要移动；预留足够空闲空间：VM 的 raw 镜像在 exFAT 上占满虚拟大小。
+- VM 客户机内核需要访问主机磁盘所需的文件系统模块（如 Ubuntu 24.04 云内核装 `linux-modules-extra-$(uname -r)` 以支持 exfat）。
+- NTFS 读写需关闭 Windows 快速启动。
+- 客户机运行期间不要改动 `omloader/` 下的文件。
+
 ## 文档
 
 - [docs/INSTALL.zh-CN.md](docs/INSTALL.zh-CN.md)（[English](docs/INSTALL.md)）— 安装、配置参考、目录布局、命令行、FAQ

@@ -127,6 +127,22 @@ What is missing or unverified: real hardware (testing postponed), LUKS/LVM guest
 **Limitations:** UEFI **Secure Boot is not supported** and must be disabled. omloader is deliberately bound to Ventoy: put `omloader.iso` on a Ventoy stick (there is no `omloader install`).
 Docker/OCI images (`pull docker:`, `import oci-*`, `type: oci`) are **EXPERIMENTAL and on by default**: they need images with systemd or a shell, there is no port mapping, and proxy handling is uneven (they are application images, not systems). Switch it off with `experimental.oci_images: false` in `omloader.yaml`, `OML_EXPERIMENTAL=off`, or `omloader.experimental=off` on the kernel command line. Details and the full list of limitations: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 
+## Best practices
+
+Not yet tested on real hardware unless noted.
+
+```text
+<data partition>/
+├── ventoy/{ventoy.json, ventoy_grub.cfg}
+└── omloader/{omloader-mini.iso, inject/omloader-payload.cpio.gz, lives/*.iso, boot.yaml, images/, store.img}
+```
+- Keep **mini** as the default base; use a Debian live ISO (`omloader/lives/`) only when newer hardware needs a newer kernel/firmware *(real hardware untested)*. Details: [docs/ventoy.md](docs/ventoy.md).
+- There is one payload file; keep its version equal to the mini ISO (rebuild both together: `make iso payload`). Verify downloads with `sha256sum`.
+- Snapshots: on real hardware prefer an `OMLOADER` ext4 partition *(untested)*. A store file also works (mapped via FIBMAP on exFAT) but must stay preallocated and unmoved. Leave plenty of free space: VM raw images use their full virtual size on exFAT.
+- VM guest kernels need the fs module for host-disk access (e.g. Ubuntu 24.04 cloud: `linux-modules-extra-$(uname -r)` for exfat).
+- NTFS read-write needs Windows Fast Startup turned off.
+- Do not touch files under `omloader/` while a guest is running.
+
 ## Documentation
 
 - [docs/INSTALL.md](docs/INSTALL.md) ([中文](docs/INSTALL.zh-CN.md)) — install, config reference, layout, CLI, FAQ
