@@ -11,7 +11,7 @@ RSH  = $(if $(OML_REMOTE_PASS),sshpass -e )ssh -o StrictHostKeyChecking=no
 CONTAINER_ENGINE ?= $(shell command -v podman >/dev/null 2>&1 && echo podman || echo docker)
 export CONTAINER_ENGINE
 
-.PHONY: update-base screenshots bin payload payload-extra config-pkg test vet fmt version iso iso-local e2e-live-local sync iso-remote fixture disk e2e e2e-oci e2e-snap e2e-live e2e-ui e2e-pull e2e-ventoy e2e-ntfs e2e-storefile-guests e2e-hostdisks e2e-isoscan e2e-store e2e-tui e2e-real e2e-autoboot e2e-init e2e-vmroot e2e-quick e2e-full help licenses clean clean-remote check-remote
+.PHONY: update-base screenshots bin payload payload-extra payload-debian config-pkg test vet fmt version iso iso-local e2e-live-local sync iso-remote fixture disk e2e e2e-oci e2e-snap e2e-live e2e-ui e2e-pull e2e-ventoy e2e-ntfs e2e-storefile-guests e2e-hostdisks e2e-isoscan e2e-store e2e-tui e2e-real e2e-autoboot e2e-init e2e-vmroot e2e-quick e2e-full help licenses clean clean-remote check-remote
 
 version:
 	@echo $(VERSION)
@@ -23,12 +23,15 @@ bin:
 # omloader payload overlay (binary + build/payload/rootfs + live-boot hook): gzip newc cpio, applied on omloader-mini.iso and Debian live.
 # Copy to <data>/omloader/inject/omloader-payload.cpio.gz (docs/ventoy.md). The mini ISO does NOT contain a copy.
 payload: bin
-	mkdir -p out && bin/omloader payload -o out/omloader-payload.cpio.gz --src build/payload/rootfs --force $(if $(wildcard out/payload-extra),--add out/payload-extra)
+	mkdir -p out && bin/omloader payload -o out/omloader-payload.cpio.gz --src build/payload/rootfs --force
 
-# Debian live has no kexec: extract kexec + its libs from the built mini ISO's live.squashfs into out/payload-extra (then `make payload`).
-# TODO: not implemented yet (needs unsquashfs + ldd-closure of usr/sbin/kexec).
+# Debian live has no kexec: extract kexec + its libs (not glibc) from the built mini ISO (out/omloader.iso, run `make iso` first) into out/payload-extra
 payload-extra:
-	@echo "payload-extra: not implemented. Manually: unsquashfs -d out/sq out/live.squashfs usr/sbin/kexec 'usr/lib/x86_64-linux-gnu/libxen*' ... and copy them under out/payload-extra/usr/..., then 'make payload'"; exit 1
+	build/payload-extra.sh
+
+# payload for a Debian live: the same payload + out/payload-extra (kexec). Copy it to <data>/omloader/inject/omloader-payload.cpio.gz
+payload-debian: bin payload-extra
+	mkdir -p out && bin/omloader payload -o out/omloader-payload-debian.cpio.gz --src build/payload/rootfs --add out/payload-extra --force
 
 fmt:
 	@test -z "$$(gofmt -l .)" || { gofmt -l .; exit 1; }

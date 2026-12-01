@@ -64,11 +64,12 @@ Copy `build/config-pkg/ventoy/ventoy_grub.cfg` to `<data>/ventoy/ventoy_grub.cfg
   still works: stage 1 then reads `<data>/omloader/inject/omloader-payload.cpio.gz` from the partition holding the ISO (busybox gunzip+cpio).
 - **live** (`boot.mode: live`, Debian live-boot): `/live/vmlinuz` + `/live/initrd.img` with `boot=live components findiso=<path>`, payload as extra initrd.
   The payload carries `scripts/live-bottom/{zz-omloader,ORDER}`; the hook copies `root/.` into the live root and writes `/etc/omloader-injected` (`mode=live`, `base=debian|mini`).
-  Debian live has no `kexec`: `omloader payload --add DIR` copies DIR verbatim into the live root (`make payload-extra` to extract kexec from the mini ISO is a TODO).
+  Debian live has no `kexec`: `make payload-debian` (after `make iso`) extracts kexec + its libs (not glibc) from `out/omloader.iso` into `out/payload-extra/` (`build/payload-extra.sh`, rootless; needs xorriso or bsdtar, unsquashfs, readelf) and builds `out/omloader-payload-debian.cpio.gz` (`omloader payload --add`); copy that file as `omloader-payload.cpio.gz` for Debian lives. The mini ISO already has kexec: use the plain `make payload` for it.
 - **Missing payload is an error, never a silent fallback.** GRUB: path + fix hint, wait for Enter, return. Stage 1 (no payload anywhere): message on the console and in `/etc/issue`/`/etc/motd`,
   then the bare base boots with a plain getty (root, empty password, **no autologin**, no omloader). The payload adds the autologin drop-ins.
-- Open the F6 menu automatically: `"VTOY_DEFAULT_IMAGE": "F6>omloader mini (/omloader/omloader-mini.iso)"` with `VTOY_MENU_TIMEOUT` (see `ventoy.json.example`; the title must match exactly).
-  `VTOY_SECONDARY_BOOT_MENU: "0"` skips Ventoy's normal/grub2 mode question.
+- `build/config-pkg/ventoy/ventoy.json.example` opens the F6 menu automatically: `"VTOY_DEFAULT_IMAGE": "F6>omloader mini (/omloader/omloader-mini.iso)"` + `VTOY_MENU_TIMEOUT` + `"VTOY_SECONDARY_BOOT_MENU": "0"`.
+  The text after `F6>` is the **fixed** title of the first menu entry in `ventoy_grub.cfg` and must stay in sync with it (change both together).
+- Bare base without payload: root has an **empty password** (plain getty, no autologin) so the base is a usable debug shell when the payload is missing.
 - The last entry (`VTOY_RET`, or Esc) returns to the Ventoy main menu.
 
 ## Findings (Ventoy 1.1.17, OVMF)

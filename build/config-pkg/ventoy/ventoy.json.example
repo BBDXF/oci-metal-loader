@@ -1,9 +1,8 @@
 {
   "control": [
-    { "VTOY_DEFAULT_IMAGE": "/omloader/omloader-<version>.iso" },
+    { "VTOY_DEFAULT_IMAGE": "F6>omloader mini (/omloader/omloader-mini.iso)" },
     { "VTOY_MENU_TIMEOUT": "5" },
     { "VTOY_SECONDARY_BOOT_MENU": "0" }
   ],
-  "menu_alias": [ { "image": "/omloader/omloader-<version>.iso", "alias": "OCI Metal Loader" } ],
-  "_comment": "Option: to open the F6 menu (ventoy_grub.cfg) automatically after VTOY_MENU_TIMEOUT, replace the VTOY_DEFAULT_IMAGE value above with: F6>omloader mini (/omloader/omloader-mini.iso)   (Ventoy 'Fn>menu entry' special value; the text must match the first entry title of ventoy_grub.cfg exactly). Delete this _comment key if your Ventoy rejects it."
+  "menu_alias": [ { "image": "/omloader/omloader-<version>.iso", "alias": "OCI Metal Loader" } ]
 }
