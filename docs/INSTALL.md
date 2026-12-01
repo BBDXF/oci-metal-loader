@@ -24,7 +24,7 @@ Contents: [1 Requirements](#1-requirements) · [2 Download and verify](#2-downlo
 
 ## 2. Download and verify
 
-Download from the [Releases page](https://github.com/BBDXF/oci-metal-loader/releases): `omloader-<version>.iso` (the loader), `omloader-<version>-linux-amd64.tar.gz` (the static binary (delivered by the payload, not in the ISO) (delivered by the payload, not in the ISO), for scripting on other Linux hosts),
+Download from the [Releases page](https://github.com/BBDXF/oci-metal-loader/releases): `omloader-<version>.iso` (the pure base loader; store it as `omloader/omloader-mini.iso`), `omloader-<version>-payload.cpio.gz` (required; store it as `omloader/inject/omloader-payload.cpio.gz`), `omloader-<version>-linux-amd64.tar.gz` (the static binary (delivered by the payload, not in the ISO) (delivered by the payload, not in the ISO), for scripting on other Linux hosts),
 `omloader-<version>-config.zip` (the config package: commented `boot.yaml`, `sources.yaml`, `omloader/images/` placeholder, `ventoy.json.example`, examples, schemas, `README-FIRST.txt`; unzip it into the root of the Ventoy data partition, see section 3) and `SHA256SUMS`. A development ISO can be built on demand with the manual *ISO (manual)* workflow (Actions → Run workflow → *Artifacts*); it is not built on every push.
 
     sha256sum -c --ignore-missing SHA256SUMS         # Linux/macOS (coreutils)
@@ -75,8 +75,8 @@ Two independent countdowns chain together: **Ventoy** picks the ISO, then **omlo
 1. **Ventoy side** — `ventoy/ventoy.json` on the data partition (Ventoy's own file, not omloader's; the config zip only ships `ventoy/ventoy.json.example`, so merge it by hand and never overwrite an existing `ventoy.json`):
    ```json
    {
-     "control": [ { "VTOY_DEFAULT_IMAGE": "/omloader-0.1.0.iso" }, { "VTOY_MENU_TIMEOUT": "5" } ],
-     "menu_alias": [ { "image": "/omloader-0.1.0.iso", "alias": "OCI Metal Loader" } ]
+     "control": [ { "VTOY_DEFAULT_IMAGE": "/omloader/omloader-mini.iso" }, { "VTOY_MENU_TIMEOUT": "5" } ],
+     "menu_alias": [ { "image": "/omloader/omloader-mini.iso", "alias": "OCI Metal Loader" } ]
    }
    ```
    The path must match the **real ISO file name and location** on the partition (case-sensitive, starting with `/`). Ventoy then boots it after 5 s without a key press.
