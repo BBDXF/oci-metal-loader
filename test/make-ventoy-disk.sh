@@ -13,6 +13,7 @@ ISO_MB=$(( ($(stat -c %s $ISO) + 1048575) / 1048576 ))
 P1_MB=${P1_MB:-$((ISO_MB + 300))}
 rm -rf $W/vstage; mkdir -p $W/vstage/payload/ventoy
 cp $ISO $W/vstage/payload/omloader.iso
+mkdir -p $W/vstage/payload/omloader/inject; cp $O/omloader-payload.cpio.gz $W/vstage/payload/omloader/inject/
 [ -n "${VJSON:-}" ] && cp "$VJSON" $W/vstage/payload/ventoy/ventoy.json
 [ -n "${PAYLOAD:-}" ] && cp -r "$PAYLOAD"/. $W/vstage/payload/
 echo 'mkdir -p /mnt/v && mount -t exfat "$(blkid -L Ventoy)" /mnt/v && cp -r /mnt/stage/payload/. /mnt/v/ && sync && ls -R /mnt/v | head -20 && umount /mnt/v && echo VENTOY_POPULATED' > $W/vstage/hook.sh

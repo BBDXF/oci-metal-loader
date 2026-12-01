@@ -17,7 +17,7 @@ if [ -z "${SKIP_BUILD:-}" ]; then $ROOT/build/build-iso.sh; $T/make-fixture-oci.
 ISO=$O/omloader.iso
 # ---- populate: the loader itself formats the partition (mkntfs) and copies the files through ntfs-3g ----
 rm -rf $W/ntfs-stage; mkdir -p $W/ntfs-stage/omloader/images
-cp $ISO $W/ntfs-stage/omloader/omloader.iso
+cp $ISO $W/ntfs-stage/omloader/omloader.iso; mkdir -p $W/ntfs-stage/omloader/inject; cp $O/omloader-payload.cpio.gz $W/ntfs-stage/omloader/inject/
 cp -r $O/oci-images/omloci $W/ntfs-stage/omloader/images/
 cat > $W/ntfs-stage/hook.sh <<'HOOK'
 set -e

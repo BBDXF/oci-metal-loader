@@ -25,7 +25,14 @@ RUN=$W/run.$$; mkdir -p $RUN; trap 'rm -rf $RUN' EXIT
 cp /usr/share/OVMF/OVMF_VARS_4M.fd $RUN/vars.fd
 cp $ISO $RUN/boot.iso
 echo "set omloader_args=\"$ARGS\"; set timeout=1" > $RUN/extra.cfg
-xorriso -dev $RUN/boot.iso -boot_image any keep -map $RUN/extra.cfg /boot/grub/extra.cfg -commit -end >/dev/null 2>&1 || { echo "xorriso inject failed"; exit 3; }
+# the ISO is a pure base: tests append out/omloader-payload.cpio.gz to the ISO copy's initrd (concatenated cpio.gz = what GRUB does with a 2nd initrd). NO_PAYLOAD=1 boots the bare base.
+MAPS="-map $RUN/extra.cfg /boot/grub/extra.cfg"
+if [ -z "${NO_PAYLOAD:-}" ]; then
+  [ -f $O/omloader-payload.cpio.gz ] || { echo "run-kvm: out/omloader-payload.cpio.gz missing (make payload + sync)"; exit 3; }
+  xorriso -osirrox on -indev $ISO -extract /boot/initrd.img $RUN/initrd.base >/dev/null 2>&1 || { echo "initrd extract failed"; exit 3; }
+  cat $RUN/initrd.base $O/omloader-payload.cpio.gz > $RUN/initrd.img; MAPS="$MAPS -map $RUN/initrd.img /boot/initrd.img"
+fi
+xorriso -dev $RUN/boot.iso -boot_image any keep $MAPS -commit -end >/dev/null 2>&1 || { echo "xorriso inject failed"; exit 3; }
 case $BUS in
   nvme)   DEV="-device nvme,drive=usb,serial=omloader0";;
   virtio) DEV="-device virtio-blk-pci,drive=usb";;

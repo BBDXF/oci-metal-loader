@@ -129,17 +129,53 @@ Docker/OCI images (`pull docker:`, `import oci-*`, `type: oci`) are **EXPERIMENT
 
 ## Best practices
 
-Not yet tested on real hardware unless noted.
+Recommendations, not hard rules. Real-hardware statements are marked *(untested)*.
+
+**Layout of the stick** (full reference: [docs/INSTALL.md](docs/INSTALL.md) section "On the Ventoy stick"):
 
 ```text
-<data partition>/
-├── ventoy/{ventoy.json, ventoy_grub.cfg}
-└── omloader/{omloader-mini.iso, inject/omloader-payload.cpio.gz, lives/*.iso, boot.yaml, images/, store.img}
+Partition 1: data partition (exFAT/NTFS, label VTOYDATA)  -> /mnt/images in the loader
+├── ventoy/
+│   ├── ventoy.json                  Ventoy config: VTOY_DEFAULT_IMAGE "F6>omloader mini (...)", VTOY_SECONDARY_BOOT_MENU "0"
+│   └── ventoy_grub.cfg              F6 menu: mini (default) + Debian live ISOs
+└── omloader/                        everything of the loader
+    ├── omloader-mini.iso            pure base (Debian 13 kernel/drivers/tools + stage 1)
+    ├── inject/omloader-payload.cpio.gz   the omloader payload (binary, scripts, units, TUI, extra tools); required
+    ├── lives/*.iso                  optional Debian live 13 ISOs (alternative base; no Ubuntu)
+    ├── boot.yaml                    global config (boot.mode mini|live, default_image, guest_defaults, ...)
+    ├── sources.yaml                 your image sources / mirrors
+    ├── console.conf                 optional console font
+    ├── firmware/                    optional extra firmware (same paths as /lib/firmware)
+    ├── last-boot                    last booted image/snapshot (written by the TUI)
+    ├── images/<name>/               one folder per image
+    │   ├── image.yaml               image definition
+    │   └── base.raw | base.squashfs base file: lxd-vm = raw disk, lxd-container = squashfs (read-only, never modified)
+    └── store.img                    optional ext4 store FILE (label OMLOADER) when there is no OMLOADER partition
+
+Partition 2 (optional, recommended): ext4, label OMLOADER   -> /mnt/snap in the loader
+├── snapshots/<image>/               tree.json, <id>.cow (VM layers) or <id>/{upper,work} (container layers), in-use.json
+├── data/<image>/<vol>               persistent data volumes (dir, or <vol>.img)
+├── cache/                           download cache (blobs, catalog indexes, *.part)
+└── omloader/                        optional config copies (boot.yaml, sources.yaml, console.conf)
 ```
-- Keep **mini** as the default base; use a Debian live ISO (`omloader/lives/`) only when newer hardware needs a newer kernel/firmware *(real hardware untested)*. Details: [docs/ventoy.md](docs/ventoy.md).
-- There is one payload file; keep its version equal to the mini ISO (rebuild both together: `make iso payload`). Verify downloads with `sha256sum`.
-- Snapshots: on real hardware prefer an `OMLOADER` ext4 partition *(untested)*. A store file also works (mapped via FIBMAP on exFAT) but must stay preallocated and unmoved. Leave plenty of free space: VM raw images use their full virtual size on exFAT.
-- VM guest kernels need the fs module for host-disk access (e.g. Ubuntu 24.04 cloud: `linux-modules-extra-$(uname -r)` for exfat).
+
+**Bases and payload**
+- Keep **mini** as the default base; use a Debian live ISO only when newer hardware needs a newer kernel/firmware *(untested)*. Details: [docs/ventoy.md](docs/ventoy.md).
+- One payload file; keep its version equal to the mini ISO (rebuild together: `make iso payload`). Verify downloads with `sha256sum`.
+
+**LXD images (VM and container): use an `OMLOADER` ext4 partition**
+- Create it by reserving space at the end of the stick when installing Ventoy (Ventoy2Disk "reserve space"), then `mkfs.ext4 -L OMLOADER /dev/sdX3`; or use a second disk. The loader finds it by label on any disk and mounts it at `/mnt/snap`.
+- It holds everything that *changes*: snapshot layers (COW / overlay upper), data volumes and the download cache. The exFAT data partition keeps what is *static*: ISOs, payload, `boot.yaml`, and the images' base files (`base.raw`/`base.squashfs`; these are never written).
+- Sizing (recommendation): base files on exFAT are stored fully (exFAT has no sparse files), so count each VM image at its full virtual size (several GiB; the loader grows the root to `vm_root_size`, default 20G, but only inside the sparse COW, not in the base file) and containers at their squashfs size (hundreds of MiB to ~1-2 GiB). The OMLOADER partition needs, per image, the expected change (written data in VM COW layers; overlay uppers for containers) per snapshot, plus 20-30 % headroom for the cache and data volumes. A VM root that fills its 20G virtual disk needs up to 20G of COW.
+- Example, 64 GB stick *(sizes are illustrative, untested)*: data partition ~28 GB (ISOs ~2 GB, payload < 100 MB, 3-4 images at 3-8 GB each), OMLOADER ext4 ~32 GB (snapshots, data, cache), ~4 GB unallocated reserve. 128 GB: ~48 GB data / ~76 GB OMLOADER.
+- Keep a few GiB free on both partitions; a full COW layer breaks the guest.
+
+**`store.img` (store file on NTFS/exFAT): only for VMs**
+- The loader maps the file for VM guests (FIEMAP, falling back to FIBMAP because exFAT on kernel 6.12 has no FIEMAP) and attaches it with dm-linear, so the guest kernel needs no `exfat`/`ntfs3`/`loop` module *for the store*. It must stay preallocated and unmoved.
+- Host disks inside a VM guest (`host_disks`) still need the guest's own fs module, and only recent kernels ship exfat in the base modules (e.g. Ubuntu 26.10 yes; Ubuntu 24.04 cloud 6.8 needs `sudo apt install linux-modules-extra-$(uname -r)`; the loader prints a warning).
+- LXD **containers** run on the loader's base kernel, which cannot be replaced per image, so they cannot add missing modules the way a VM can. For containers use a Linux partition (OMLOADER ext4) too; a store file is not recommended there. (exFAT/NTFS also have no journal, so a power cut is harder on them than on a native ext4 partition.)
+
+**Other**
 - NTFS read-write needs Windows Fast Startup turned off.
 - Do not touch files under `omloader/` while a guest is running.
 

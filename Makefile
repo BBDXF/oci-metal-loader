@@ -60,6 +60,7 @@ check-remote:
 
 sync: bin check-remote
 	$(SSH) 'mkdir -p ~/$(OML_RDIR)/bin'
+	@test ! -f out/omloader-payload.cpio.gz || cat out/omloader-payload.cpio.gz | $(SSH) 'mkdir -p ~/$(OML_RDIR)/out && cat > ~/$(OML_RDIR)/out/omloader-payload.cpio.gz'
 	tar -c build test configs VERSION | $(SSH) 'cd ~/$(OML_RDIR) && tar -x'
 	cat bin/omloader | $(SSH) 'cat > ~/$(OML_RDIR)/bin/omloader.new && chmod +x ~/$(OML_RDIR)/bin/omloader.new && mv ~/$(OML_RDIR)/bin/omloader.new ~/$(OML_RDIR)/bin/omloader'
 

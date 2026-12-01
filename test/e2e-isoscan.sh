@@ -11,6 +11,7 @@ set -e; mkdir -p $W
 [ -n "${SKIP_BUILD:-}" ] || $ROOT/build/build-iso.sh
 ISO=$O/omloader.iso
 mkdir -p $W/is-k; xorriso -osirrox on -indev $ISO -extract /boot/vmlinuz $W/is-k/vmlinuz -extract /boot/initrd.img $W/is-k/initrd.img >/dev/null 2>&1
+cat $O/omloader-payload.cpio.gz >> $W/is-k/initrd.img  # pure-base ISO: payload as extra initrd (this suite tests the ISO search, not payload loading)
 rm -rf $W/is-hk; mkdir -p $W/is-hk
 echo 'echo TAG:medium:BEGIN; cat /run/omloader/medium.env; echo TAG:medium:END' > $W/is-hk/hook.sh
 HK=$W/is-hook.img; rm -f $HK; truncate -s 16M $HK; mkfs.ext4 -q -L OMLSTAGE -d $W/is-hk $HK
