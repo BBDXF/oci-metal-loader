@@ -52,6 +52,7 @@ var rootfsFiles = []string{
 	"usr/local/lib/omloader/store-create.sh",
 	"usr/local/lib/omloader/switch-root.sh",
 	"usr/local/lib/omloader/tui-launch.sh",
+	"usr/local/lib/omloader/firmware.sh",
 	"etc/systemd/system/omloader-mounts.service",
 	"etc/systemd/system/omloader-autoboot.service",
 	"etc/systemd/system/omloader-store-create.service",
