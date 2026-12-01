@@ -34,8 +34,6 @@ jobs:
           CONTAINER_ENGINE: docker
           DEBIAN_MIRROR: http://deb.debian.org/debian
         run: make iso
-      - name: Config package
-        run: build/mk-config-pkg.sh
       - run: ls -l out/ && cat out/SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
@@ -44,7 +42,6 @@ jobs:
             out/omloader-*.iso
             out/omloader-*-packages.txt
             out/omloader-release
-            out/omloader-*-config.zip
             out/SHA256SUMS
           if-no-files-found: error
           retention-days: 14

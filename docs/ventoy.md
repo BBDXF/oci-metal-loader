@@ -5,7 +5,7 @@
 
 ## Setup
 1. Install Ventoy as usual (Ventoy2Disk). The first (exFAT/NTFS/ext4/XFS/FAT32) partition holds the files; NTFS is fine (stage 1 reads it with ntfs-3g).
-2. Copy `omloader.iso` to the Ventoy partition: `/omloader/omloader-<version>.iso` (any path works, see below; the loader keeps everything in the one folder `omloader/`).
+2. Extract the release bundle `omloader-<version>.zip` into the root of the Ventoy data partition (it contains `omloader/omloader-mini.iso`, `omloader/inject/omloader-payload.cpio.gz`, `ventoy/ventoy_grub.cfg`, `ventoy/ventoy.json.example`, `boot.yaml`, ...; the loader keeps everything in the one folder `omloader/`). Upgrade: overwrite only `omloader/omloader-mini.iso`, `omloader/inject/`, `ventoy/ventoy_grub.cfg`. Build it yourself: `make iso payload bundle` -> `out/omloader-<ver>.zip`.
 3. Optional `ventoy/ventoy.json`:
    ```json
    {
@@ -52,7 +52,7 @@ Without `omloader.image=` on the kernel command line `autoboot.sh` reads this fi
 Architecture: `omloader-mini.iso` is a pure **base** (kernel, drivers, firmware, base tools, stage 1; like a Debian live). Everything omloader-specific
 (binary, `mounts.sh`, `autoboot.sh`, units, autologin, banner; `build/payload/rootfs`) is one **payload** overlay, `omloader-payload.cpio.gz`
 (`make payload`; gzip newc cpio), applied identically on the mini base and on a Debian live. Only **Debian** live ISOs are supported as third-party live.
-Copy `build/config-pkg/ventoy/ventoy_grub.cfg` to `<data>/ventoy/ventoy_grub.cfg`. It only opens on **F6**; the Ventoy main menu is unchanged.
+The bundle installs `ventoy/ventoy_grub.cfg` (source: `build/config-pkg/ventoy/ventoy_grub.cfg`) to `<data>/ventoy/ventoy_grub.cfg`. It only opens on **F6**; the Ventoy main menu is unchanged.
 ```text
 <data>/ventoy/ventoy_grub.cfg
 <data>/omloader/omloader-mini.iso                   # entry 0 (default, timeout 8 s: edit "set timeout")

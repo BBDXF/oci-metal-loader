@@ -23,19 +23,19 @@
 
 ## 2. 下载与校验
 
-从 [Releases 页面](https://github.com/BBDXF/oci-metal-loader/releases)下载：`omloader-<版本>.iso`（加载器）、`omloader-<版本>-linux-amd64.tar.gz`（静态二进制（由 payload 提供，不在 ISO 内）（由 payload 提供，不在 ISO 内），可在其他 Linux 主机上做脚本/导入）、
-`omloader-<版本>-config.zip`（配置包：已注释的 `boot.yaml`、`sources.yaml`、`omloader/images/` 占位、`ventoy.json.example`、示例、schema、`README-FIRST.txt`；解压到 Ventoy 数据分区根目录，见第 3 节）和 `SHA256SUMS`。开发版 ISO 可用手动工作流 *ISO (manual)* 按需构建（Actions → Run workflow → *Artifacts*），不会在每次推送时构建。
+从 [Releases 页面](https://github.com/BBDXF/oci-metal-loader/releases)下载：`omloader-<版本>.zip`（唯一的统一压缩包，根目录 = Ventoy 数据分区根目录：`omloader/omloader-mini.iso`、`omloader/inject/omloader-payload.cpio.gz`、已注释的 `boot.yaml`、`sources.yaml`、`images/` `lives/` `firmware/` 占位、`ventoy/ventoy_grub.cfg`、`ventoy.json.example`、示例、schema、`README-FIRST.txt`）、`omloader-<版本>-linux-amd64.tar.gz`（静态二进制，可在其他 Linux 主机上做脚本/导入）、`omloader-<版本>-packages.txt` 和 `SHA256SUMS`。开发版 ISO 可用手动工作流 *ISO (manual)* 按需构建（Actions → Run workflow → *Artifacts*）。
 
     sha256sum -c --ignore-missing SHA256SUMS         # Linux/macOS
-    Get-FileHash .\omloader-0.1.0.iso -Algorithm SHA256   # Windows PowerShell，与 SHA256SUMS 比对
+    Get-FileHash .\omloader-0.4.0.zip -Algorithm SHA256   # Windows PowerShell，与 SHA256SUMS 比对
 
 也可以自己构建：`make iso`（podman 或 docker，见 [build/README.md](../build/README.md)）。
 
 ## 3. 把 ISO 放到 Ventoy 盘
 
 1. 用 Ventoy2Disk 在盘上安装 Ventoy，它会建立一个大的数据分区（默认 exFAT）和一个很小的 `VTOYEFI` 分区。
-2. 把 `omloader-<版本>.iso` 拷到数据分区，例如 `/omloader/omloader-<版本>.iso`（加载器的一切都放在唯一的文件夹 `omloader/` 里）。路径随意，加载器会扫描查找（`/`、`/omloader/`、`/ISO/`，以及两层目录内卷标为 `OMLOADER_LIVE` 的 ISO）。详见 [ventoy.md](ventoy.md)。
-3. 把 `omloader-<版本>-config.zip` 解压到同一分区的**根目录**（直接是文件，没有版本号目录）。会生成 `omloader/boot.yaml`（全部已注释）、`omloader/sources.yaml`、`omloader/images/README.txt`、`ventoy/ventoy.json.example`、`schema/`、`examples/` 和 `README-FIRST.txt`。包里不含 `ventoy.json`：请手工把 `.example` 合并进你自己的文件（菜单别名/超时，见 [ventoy.md](ventoy.md)）。
+2. **安装：** 把 `omloader-<版本>.zip` 解压到数据分区的**根目录**（直接是文件，没有版本号目录）。会生成 `omloader/`（`omloader-mini.iso`、`inject/omloader-payload.cpio.gz`、全部已注释的 `boot.yaml`、`sources.yaml`、`images/`、`lives/`、`firmware/`）、`ventoy/ventoy_grub.cfg`（F6 菜单）、`ventoy/ventoy.json.example`、`schema/`、`examples/`、`README-FIRST.txt`。包里不含 `ventoy.json`：请手工合并 `.example`（见 [ventoy.md](ventoy.md)）。
+3. **升级：** 只用新压缩包覆盖 `omloader/omloader-mini.iso`、`omloader/inject/`、`ventoy/ventoy_grub.cfg`。不要动 `omloader/images/`、`store.img`、`boot.yaml`。
+
 4. 从盘启动电脑（UEFI），选择该 ISO。Ventoy 会提供 *normal* 与 *GRUB2* 两种模式，都可用（不支持 memdisk 模式）。
 
 **镜像、快照和配置放在哪？** 三种方式（加载器会自动识别，见[第 10 节](#10-文件与目录布局)）：
