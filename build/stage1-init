@@ -1,6 +1,6 @@
 #!/bin/sh
 # omloader stage 1 (PID 1 in the tiny initramfs): find the live medium, loop-mount the squashfs layers,
-# overlay them with a tmpfs upper and switch_root into the Debian live system (systemd).
+# overlay them with a tmpfs upper, apply the omloader payload overlay and switch_root into the Debian live system (systemd).
 export PATH=/usr/bin:/bin:/sbin
 mount -t proc proc /proc
 mount -t sysfs sys /sys
@@ -192,6 +192,33 @@ mount -t squashfs -o loop,ro /run/medium/live/omloader.squashfs /run/extra || di
 mount -t tmpfs -o mode=755 tmpfs /run/rw
 mkdir -p /run/rw/upper /run/rw/work
 mount -t overlay overlay -o lowerdir=/run/extra:/run/live,upperdir=/run/rw/upper,workdir=/run/rw/work /newroot || die "overlay mount failed"
+# ---- omloader payload (the omloader-specific overlay: binary, units, scripts, autologin; `make payload`) ----
+# The ISO is a pure base. (a) GRUB appended the payload as an extra initrd -> /omloader-payload/root is already in this initramfs;
+# (b) else read <data>/omloader/inject/omloader-payload.cpio.gz from the partition the ISO was found on ($HOST, still mounted).
+# Missing = explicit error: on the console now AND in /etc/issue + /etc/motd of the new root (shown at the login prompt), then the
+# BASE boots with plain getty (root, empty password, no autologin, no omloader). No silent fallback.
+PLD=/omloader/inject/omloader-payload.cpio.gz
+payload_fail() { # $1 = message, $2 = fix hint
+  echo "OMLOADER_STAGE1: ERROR: $1" >/dev/console; echo "OMLOADER_STAGE1: fix:   $2" >/dev/console
+  printf '\n*** omloader payload missing ***\n%s\nfix: %s\nThis is the bare omloader base (no omloader, no autologin): log in as root (empty password).\n\n' "$1" "$2" >> /newroot/etc/issue
+  printf '\n*** omloader payload missing: %s ***\nfix: %s\n\n' "$1" "$2" >> /newroot/etc/motd
+}
+PAYLOAD_SRC=
+if [ -d /omloader-payload/root ]; then
+  cp -a /omloader-payload/root/. /newroot/ && PAYLOAD_SRC=initrd || payload_fail "copy of /omloader-payload/root into the new root failed" "check RAM; rebuild the payload (make payload)"
+elif [ -f "$HOST$PLD" ]; then
+  mkdir -p /run/pl
+  if gunzip -c "$HOST$PLD" 2>/run/pl.err | (cd /run/pl && cpio -idm --quiet 2>>/run/pl.err) && [ -d /run/pl/omloader-payload/root ] \
+     && cp -a /run/pl/omloader-payload/root/. /newroot/; then PAYLOAD_SRC=file:$HOST$PLD
+  else payload_fail "cannot unpack $HOST$PLD ($(tail -1 /run/pl.err 2>/dev/null))" "rebuild with 'make payload' (format cpio.gz) and copy out/omloader-payload.cpio.gz to $PLD"; fi
+  rm -rf /run/pl
+else
+  payload_fail "omloader payload missing: ${HOST}${PLD} (and not appended as an initrd by GRUB)" "copy out/omloader-payload.cpio.gz to $PLD on the data partition holding the ISO (or boot via the Ventoy F6 menu)"
+fi
+if [ -n "$PAYLOAD_SRC" ]; then
+  printf 'mode=live\nbase=mini\n' > /newroot/etc/omloader-injected
+  echo "OMLOADER_STAGE1: payload applied ($PAYLOAD_SRC)"
+fi
 mkdir -p /newroot/dev /newroot/proc /newroot/sys /newroot/run
 mount --move /dev /newroot/dev && mount --move /proc /newroot/proc && mount --move /sys /newroot/sys && mount --move /run /newroot/run \
   || echo "OMLOADER_STAGE1: warning: mount --move failed"
