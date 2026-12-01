@@ -1,6 +1,6 @@
 #!/bin/bash
 # Extracts kexec + its shared libraries from the built mini ISO (out/omloader.iso -> live/live.squashfs) into out/payload-extra/
-# (paths preserved), rootless. `make payload-debian` then adds the tree to the payload (omloader payload --add): Debian live has no kexec.
+# (paths preserved), rootless. `make payload` adds the tree to the payload (omloader payload --add): Debian live has no kexec.
 # glibc itself (libc, libm, ld-linux, ...) is NOT copied: the Debian live already has it and a mismatching copy would break it.
 # Usage: build/payload-extra.sh      Env: ISO (default out/omloader.iso), LIVE_SQUASHFS (use this squashfs, skip the ISO), OUT (default out/payload-extra)
 # Needs: xorriso or bsdtar (to read the ISO), unsquashfs, readelf (binutils).
