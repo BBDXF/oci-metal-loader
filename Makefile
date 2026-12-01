@@ -65,7 +65,7 @@ sync: bin check-remote
 	cat bin/omloader | $(SSH) 'cat > ~/$(OML_RDIR)/bin/omloader.new && chmod +x ~/$(OML_RDIR)/bin/omloader.new && mv ~/$(OML_RDIR)/bin/omloader.new ~/$(OML_RDIR)/bin/omloader'
 
 iso-remote: sync
-	$(SSH) 'cd ~/$(OML_RDIR) && build/build-iso.sh'
+	$(SSH) 'cd ~/$(OML_RDIR) && KERNEL_SUITE=$(KERNEL_SUITE) build/build-iso.sh'
 fixture: sync
 	$(SSH) 'cd ~/$(OML_RDIR) && test/make-fixture.sh'
 disk: sync
@@ -73,7 +73,7 @@ disk: sync
 # Every remote e2e target prints "DURATION <script>: N s (rc=..)". $(1)=script name in test/, $(2)=extra environment.
 # `make help` lists the targets with their one-line descriptions (the "##" comments).
 define run-one
-	$(SSH) 'cd ~/$(OML_RDIR) && t0=$$(date +%s); $(2) test/$(1); rc=$$?; echo "DURATION $(1): $$(( $$(date +%s)-t0 )) s (rc=$$rc)"; exit $$rc'
+	$(SSH) 'cd ~/$(OML_RDIR) && t0=$$(date +%s); KERNEL_SUITE=$(KERNEL_SUITE) $(2) test/$(1); rc=$$?; echo "DURATION $(1): $$(( $$(date +%s)-t0 )) s (rc=$$rc)"; exit $$rc'
 endef
 e2e: sync            ## VM fixture, 3 boots with kexec (covered by snap/store/pull: not in e2e-full)
 	$(call run-one,e2e.sh,)
