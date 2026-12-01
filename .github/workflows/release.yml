@@ -52,10 +52,10 @@ jobs:
       - name: Package
         run: |
           mkdir -p dist
-          cp out/omloader-${VERSION}.iso out/omloader-${VERSION}-packages.txt dist/
-          cp out/omloader-payload.cpio.gz dist/omloader-${VERSION}-payload.cpio.gz
+          cp out/omloader-${VERSION}-packages.txt dist/
+          OML_VERSION="$VERSION" ISO="$PWD/out/omloader-${VERSION}.iso" build/mk-bundle.sh
+          cp out/omloader-${VERSION}.zip dist/
           tar -C bin -czf dist/omloader-${VERSION}-linux-amd64.tar.gz omloader
-          OML_VERSION="$VERSION" build/mk-config-pkg.sh && cp out/omloader-${VERSION}-config.zip dist/
           (cd dist && sha256sum * > SHA256SUMS && cat SHA256SUMS)
           # pre-release below 0.3.0 or with a -suffix (rc, dev)
           case "$VERSION" in 0.[0-2].*|*-*) echo "PRERELEASE=true" >> "$GITHUB_ENV";; *) echo "PRERELEASE=false" >> "$GITHUB_ENV";; esac
@@ -67,14 +67,16 @@ jobs:
           prerelease: ${{ env.PRERELEASE == 'true' }}
           generate_release_notes: true
           body: |
-            **Two files are required**: the pure base ISO `omloader-${{ env.VERSION }}.iso` (copy it to the Ventoy data partition as `omloader/omloader-mini.iso`; the F6 menu expects that path) and `omloader-${{ env.VERSION }}-payload.cpio.gz` (copy it to `<data>/omloader/inject/omloader-payload.cpio.gz`). Unzip `omloader-${{ env.VERSION }}-config.zip` into the data partition root (includes `ventoy/ventoy_grub.cfg`, `ventoy.json.example`). Details: [docs/ventoy.md](https://github.com/BBDXF/oci-metal-loader/blob/${{ env.TAG }}/docs/ventoy.md).
+            **One bundle**: `omloader-${{ env.VERSION }}.zip` = the root of the Ventoy data partition (ISO, payload, `ventoy_grub.cfg`, `boot.yaml`, examples, schema).
 
-            Debian live base: see `omloader version --long` in the live system, `omloader-release` at the ISO root, and the attached `omloader-${{ env.VERSION }}-packages.txt`.
+            **Install**: verify with `sha256sum -c --ignore-missing SHA256SUMS`; extract the zip into the **root** of the Ventoy data partition (UEFI, Secure Boot off); merge `ventoy/ventoy.json.example` into your `ventoy/ventoy.json` by hand (the zip never contains `ventoy.json`).
+
+            **Upgrade**: overwrite only `omloader/omloader-mini.iso`, `omloader/inject/` and `ventoy/ventoy_grub.cfg` from the new zip. Never touch `omloader/images/`, `store.img` or your `omloader/boot.yaml`.
+
+            Details: [docs/INSTALL.md](https://github.com/BBDXF/oci-metal-loader/blob/${{ env.TAG }}/docs/INSTALL.md), [docs/ventoy.md](https://github.com/BBDXF/oci-metal-loader/blob/${{ env.TAG }}/docs/ventoy.md). Debian live base: `omloader version --long` in the live system, `omloader-release` at the ISO root, and `omloader-${{ env.VERSION }}-packages.txt`.
           fail_on_unmatched_files: true
           files: |
-            dist/omloader-${{ env.VERSION }}.iso
-            dist/omloader-${{ env.VERSION }}-packages.txt
-            dist/omloader-${{ env.VERSION }}-payload.cpio.gz
+            dist/omloader-${{ env.VERSION }}.zip
             dist/omloader-${{ env.VERSION }}-linux-amd64.tar.gz
-            dist/omloader-${{ env.VERSION }}-config.zip
+            dist/omloader-${{ env.VERSION }}-packages.txt
             dist/SHA256SUMS

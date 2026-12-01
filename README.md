@@ -10,7 +10,7 @@ English | [简体中文](README.zh-CN.md)
 
 ## Download
 
-Get `omloader-<version>.iso` (pure base; copy it to the data partition as `omloader/omloader-mini.iso`) and `omloader-<version>-payload.cpio.gz` (required; copy it to `<data>/omloader/inject/omloader-payload.cpio.gz`) (+ `SHA256SUMS`, the static binary and `omloader-<version>-config.zip`) from the [Releases page](https://github.com/BBDXF/oci-metal-loader/releases), verify with `sha256sum -c --ignore-missing SHA256SUMS`, copy the ISO to a Ventoy stick (UEFI, Secure Boot off) and unzip the config zip into the root of its data partition (commented `boot.yaml`, `sources.yaml`, examples, `README-FIRST.txt`). Or build it: `make iso` ([build/README.md](build/README.md)).
+Get the single bundle `omloader-<version>.zip` (+ `SHA256SUMS`, the static binary) from the [Releases page](https://github.com/BBDXF/oci-metal-loader/releases) and verify it with `sha256sum -c --ignore-missing SHA256SUMS`. The zip root = the root of the Ventoy data partition (UEFI, Secure Boot off): **install** = extract it there and merge `ventoy/ventoy.json.example` into `ventoy/ventoy.json`; **upgrade** = overwrite only `omloader/omloader-mini.iso`, `omloader/inject/` and `ventoy/ventoy_grub.cfg` (never `images/`, `store.img`, `boot.yaml`). Or build it: `make iso payload bundle` ([build/README.md](build/README.md)).
 
 `omloader.iso` is a UEFI loader that sits on a [Ventoy](https://github.com/ventoy/Ventoy) drive (or boots on its own). Put **LXD VM (whole-disk) and container images** on the drive,
 pick one, and it runs directly on the real hardware: **no installation, no hypervisor**, with VM-style snapshots and data that survives reboots.
@@ -165,7 +165,7 @@ Partition 2 (optional, recommended): ext4, label OMLOADER   -> /mnt/snap in the 
 
 **Base: omloader-mini.iso vs. a Debian live ISO**
 
-Releases ship only `omloader-mini.iso` (+ config zip + payload); a Debian live ISO is downloaded by you. Mechanics: [docs/ventoy.md](docs/ventoy.md).
+Releases ship one bundle zip (`omloader-mini.iso` + payload + config); a Debian live ISO is downloaded by you. Mechanics: [docs/ventoy.md](docs/ventoy.md).
 
 | | omloader-mini.iso (default) | Debian live 13 ISO (your download) |
 |---|---|---|

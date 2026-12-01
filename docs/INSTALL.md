@@ -24,20 +24,19 @@ Contents: [1 Requirements](#1-requirements) · [2 Download and verify](#2-downlo
 
 ## 2. Download and verify
 
-Download from the [Releases page](https://github.com/BBDXF/oci-metal-loader/releases): `omloader-<version>.iso` (the pure base loader; store it as `omloader/omloader-mini.iso`), `omloader-<version>-payload.cpio.gz` (required; store it as `omloader/inject/omloader-payload.cpio.gz`), `omloader-<version>-linux-amd64.tar.gz` (the static binary (delivered by the payload, not in the ISO) (delivered by the payload, not in the ISO), for scripting on other Linux hosts),
-`omloader-<version>-config.zip` (the config package: commented `boot.yaml`, `sources.yaml`, `omloader/images/` placeholder, `ventoy.json.example`, examples, schemas, `README-FIRST.txt`; unzip it into the root of the Ventoy data partition, see section 3) and `SHA256SUMS`. A development ISO can be built on demand with the manual *ISO (manual)* workflow (Actions → Run workflow → *Artifacts*); it is not built on every push.
+Download from the [Releases page](https://github.com/BBDXF/oci-metal-loader/releases): `omloader-<version>.zip` (the single bundle; its root is the root of the Ventoy data partition: `omloader/omloader-mini.iso`, `omloader/inject/omloader-payload.cpio.gz`, commented `boot.yaml`, `sources.yaml`, `images/` `lives/` `firmware/` placeholders, `ventoy/ventoy_grub.cfg`, `ventoy.json.example`, examples, schemas, `README-FIRST.txt`), `omloader-<version>-linux-amd64.tar.gz` (static binary for scripting on other Linux hosts), `omloader-<version>-packages.txt` and `SHA256SUMS`. A development ISO can be built on demand with the manual *ISO (manual)* workflow (Actions → Run workflow → *Artifacts*).
 
     sha256sum -c --ignore-missing SHA256SUMS         # Linux/macOS (coreutils)
-    Get-FileHash .\omloader-0.1.0.iso -Algorithm SHA256   # Windows PowerShell: compare with SHA256SUMS
+    Get-FileHash .\omloader-0.4.0.zip -Algorithm SHA256   # Windows PowerShell: compare with SHA256SUMS
 
 Build it yourself instead: `make iso` (podman or docker; [build/README.md](../build/README.md)).
 
 ## 3. Put the ISO on a Ventoy stick
 
 1. Install Ventoy on the stick (Ventoy2Disk). It creates a large data partition (exFAT by default) and a small `VTOYEFI` partition.
-2. Copy `omloader-<version>.iso` to the data partition, e.g. as `/omloader/omloader-<version>.iso` (everything of the loader lives in the one folder `omloader/`). Any path works; the loader finds the ISO file by scanning
-   (`/`, `/omloader/`, `/ISO/`, then up to two directory levels for an ISO with volume label `OMLOADER_LIVE`). Details: [ventoy.md](ventoy.md).
-3. Unzip `omloader-<version>-config.zip` into the **root** of the same partition (files, no version folder). It creates `omloader/boot.yaml` (everything commented out), `omloader/sources.yaml`, `omloader/images/README.txt`, `ventoy/ventoy.json.example`, `schema/`, `examples/` and `README-FIRST.txt`. It never contains a `ventoy.json`: merge the `.example` into your own by hand (menu alias/timeout, see [ventoy.md](ventoy.md)).
+2. **Install:** extract `omloader-<version>.zip` into the **root** of the data partition (files, no version folder). It creates `omloader/` (`omloader-mini.iso`, `inject/omloader-payload.cpio.gz`, `boot.yaml` (everything commented out), `sources.yaml`, `images/`, `lives/`, `firmware/`), `ventoy/ventoy_grub.cfg` (F6 menu), `ventoy/ventoy.json.example`, `schema/`, `examples/`, `README-FIRST.txt`. It never contains a `ventoy.json`: merge the `.example` into your own by hand (see [ventoy.md](ventoy.md)).
+3. **Upgrade:** overwrite only `omloader/omloader-mini.iso`, `omloader/inject/` and `ventoy/ventoy_grub.cfg` from the new zip. Never touch `omloader/images/`, `store.img` or your `boot.yaml`.
+
 4. Boot the PC from the stick (UEFI), pick the ISO. Ventoy offers *normal* and *GRUB2* mode; both work (memdisk mode does not).
 
 **Where do images, snapshots and config live?** Three options (the loader picks them automatically, see [section 10](#10-file-and-folder-layout)):
