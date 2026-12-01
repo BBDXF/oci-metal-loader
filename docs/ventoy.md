@@ -64,6 +64,7 @@ Copy `build/config-pkg/ventoy/ventoy_grub.cfg` to `<data>/ventoy/ventoy_grub.cfg
   still works: stage 1 then reads `<data>/omloader/inject/omloader-payload.cpio.gz` from the partition holding the ISO (busybox gunzip+cpio).
 - **live** (`boot.mode: live`, Debian live-boot): `/live/vmlinuz` + `/live/initrd.img` with `boot=live components findiso=<path>`, payload as extra initrd.
   The payload carries `scripts/live-bottom/{zz-omloader,ORDER}`; the hook copies `root/.` into the live root and writes `/etc/omloader-injected` (`mode=live`, `base=debian|mini`).
+  The Debian desktop is not started (`systemd.unit=multi-user.target`): tty1 shows the omloader TUI.
   Debian live has no `kexec`: `make payload` (after `make iso`, or `ISO=/path/omloader.iso make payload`) extracts kexec + its libs (not glibc) from the mini ISO into `out/payload-extra/` (`build/payload-extra.sh`, rootless; needs xorriso or bsdtar, unsquashfs, readelf) and adds them to the single `out/omloader-payload.cpio.gz` (`omloader payload --add`), used for both the mini ISO and Debian lives.
 - **Missing payload is an error, never a silent fallback.** GRUB: path + fix hint, wait for Enter, return. Stage 1 (no payload anywhere): message on the console and in `/etc/issue`/`/etc/motd`,
   then the bare base boots with a plain getty (root, empty password, **no autologin**, no omloader). The payload adds the autologin drop-ins.
