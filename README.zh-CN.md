@@ -83,7 +83,7 @@ TUI 里 **按 Enter 立即启动**（镜像或 `current`）；在旧快照或 `b
 | `type` | 是什么 | 内核 | 快照 | 主要限制 |
 |---|---|---|---|---|
 | `lxd-vm` | LXD **VM 镜像**：整盘镜像（导入时把 `disk.qcow2` 转成 `base.raw`）。"VM"只是格式的名字，不涉及虚拟化。 | 镜像自带（`kexec`） | `dm-snapshot` 的 COW 文件 | 需要 UEFI + GPT，根文件系统为 ext4 或 xfs，`/boot` 里要有内核和 initrd；不支持 LVM/LUKS 根；客户机的 initramfs 必须能被加载器扩展（目前只在 Debian/initramfs-tools 的客户机上验证过）；没有独立数据卷；只提供默认账号（`oci`/`Oci123`、sudo、root、自动登录——公开密码，见下文），没有干净卸载 |
-| `lxd-container` | LXD **容器镜像**：`rootfs.squashfs`（加 `metadata.yaml`） | 加载器的内核（Debian 6.12），模块以只读绑定方式提供给客户机 | `overlayfs` 的可写层 | 需要带 init 的 Linux 根；硬件支持取决于加载器内核；启动时配置默认控制台账号（自动登录支持 systemd 和 busybox-init 客户机，其他的只有 busybox 调试 shell）；数据卷支持 `dir` / `ext4-file` |
+| `lxd-container` | LXD **容器镜像**：`rootfs.squashfs`（加 `metadata.yaml`） | 加载器的内核（trixie-backports 7.3），模块以只读绑定方式提供给客户机 | `overlayfs` 的可写层 | 需要带 init 的 Linux 根；硬件支持取决于加载器内核；启动时配置默认控制台账号（自动登录支持 systemd 和 busybox-init 客户机，其他的只有 busybox 调试 shell）；数据卷支持 `dir` / `ext4-file` |
 | `oci` | Docker/OCI 镜像——**实验性功能，默认开启**（关闭：`experimental.oci_images: false`） | 加载器的内核 | `overlayfs` | 需要带 systemd 或 shell 的镜像；不支持端口映射；代理支持不均衡；应用镜像通常没有 init 和登录 |
 
 所有类型的共同点：基础镜像只读并带校验和；启动快照不会修改它（以一次性层启动）；只支持 Linux 客户机（Windows 请用 Ventoy）；只支持 x86_64 UEFI。
@@ -160,7 +160,7 @@ Docker/OCI 镜像（`pull docker:`、`import oci-*`、`type: oci`）是**实验�
 ```
 
 **基础系统与 payload**
-- 默认使用 **mini**；仅当新硬件需要更新的内核/固件时才用 Debian live ISO *（未测试）*。详见 [docs/ventoy.md](docs/ventoy.md)。
+- 默认使用 **mini**；仅当 mini 缺少你硬件的固件时才用 Debian live ISO（live 带完整固件集） *（未测试）*。详见 [docs/ventoy.md](docs/ventoy.md)。
 - payload 只有一个文件，版本须与 mini ISO 一致（一起重建：`make iso payload`）。下载后用 `sha256sum` 校验。
 
 **底座选择：omloader-mini.iso 还是 Debian live ISO**
@@ -174,13 +174,13 @@ Docker/OCI 镜像（`pull docker:`、`import oci-*`、`type: oci`）是**实验�
 | 启动入口 | Ventoy 主菜单或 F6 | 仅 F6 菜单 |
 | payload | 经 GRUB（F6），或由 stage 1 从数据分区读取 | 仅经 GRUB（F6） |
 | 工具 | 自带 kexec、qemu-img、kpartx、sgdisk | payload 在缺失时补上 |
-| 内核 | Debian 13，6.12 | Debian 13，6.12（仅当 Debian 提供更新内核时才更新） |
-| 固件 | 仅精选集合：firmware-linux-free、amd/intel 显卡、bnx2/bnx2x、misc-nonfree、realtek（无 iwlwifi/atheros/brcm 无线） | Debian live 自带固件集 |
-| NTFS 数据分区 | 内核 ntfs3（ntfs-3g 回退） | 启动早期用 ntfs-3g（store 映射未测试） |
+| 内核 | trixie-backports 的 7.3 | Debian 13，6.12（比 mini 旧） |
+| 固件 | 仅精选集合（trixie-backports 20260916）：firmware-linux-free、amd/intel 显卡、bnx2/bnx2x、misc-nonfree、realtek（无 iwlwifi/atheros/brcm 无线） | Debian live 自带固件集 |
+| NTFS 数据分区 | 内核 `ntfs` 驱动（7.x 取代 ntfs3；ntfs-3g 回退） | 启动早期用 ntfs-3g（store 映射未测试） |
 
 *mini 缺固件：*把文件放进 `<数据分区>/omloader/firmware/`（路径同 `/lib/firmware`）。启动时它会只读叠加到 `/lib/firmware`，并对日志里出现 `Direct firmware load ... failed` 的驱动重载一次。GPU 驱动（amdgpu、i915、nouveau、xe、radeon）不会被重载，其固件必须在 ISO 里，放在此目录无效。
 
-*何时改用 Debian live ISO：*mini 中硬件未识别（网卡、无线、显卡、存储控制器；`dmesg | grep -i firmware` 显示加载失败）且 `omloader/firmware/` 无效；需要更新的内核；或排障时要与原版 Debian 对比 *（真实硬件未测试）*。
+*何时改用 Debian live ISO：*mini 中硬件未识别（网卡、无线、显卡、存储控制器；`dmesg | grep -i firmware` 显示加载失败）且 `omloader/firmware/` 无效；或排障时要与原版 Debian 对比 *（真实硬件未测试）*。
 
 *步骤：*
 1. 从 <https://www.debian.org/CD/live/> 下载官方 amd64 Debian 13 "trixie" live ISO，并用 `SHA256SUMS` 校验。xfce 以外的版本预期可用但未测试。
@@ -199,12 +199,12 @@ Docker/OCI 镜像（`pull docker:`、`import oci-*`、`type: oci`）是**实验�
 - 示例，64 GB U 盘 *（数字仅为示意，未测试）*：数据分区约 28 GB（ISO 约 2 GB，payload < 100 MB，3-4 个镜像每个 3-8 GB），OMLOADER ext4 约 32 GB，约 4 GB 保留。128 GB：约 48 GB 数据 / 约 76 GB OMLOADER。留几 GiB 空闲；COW 层写满会导致客户机故障。
 
 **内核要求：谁需要哪些模块**
-- 基础内核（mini = Debian 13，以及 Debian live 13；均为 6.12）提供 `exfat`、`ntfs3`（或 ntfs-3g）、`dm`、`loop`。**容器客户机运行在基础内核上**，自己无法添加模块，完全依赖基础内核；使用自带的基础系统时，容器可正常使用 `store.img` 和 Windows（exFAT/NTFS）主机分区（`store.img` 已由 `make e2e-store` 验证）。
+- 基础内核（mini：trixie-backports 7.3；Debian live 13：6.12）提供 `exfat`、`ntfs3`/`ntfs`（或 ntfs-3g）、`dm`、`loop`。**容器客户机运行在基础内核上**，自己无法添加模块，完全依赖基础内核；使用自带的基础系统时，容器可正常使用 `store.img` 和 Windows（exFAT/NTFS）主机分区（`store.img` 已由 `make e2e-store` 验证）。
 - **VM 客户机**使用自己的内核：`store.img` 通过 FIEMAP（exFAT 在 6.12 无 FIEMAP 时回退 FIBMAP）+ dm-linear 映射，与客户机内核无关。但在 VM 内访问 Windows 分区（`host_disks`）取决于客户机内核：较新的内核在基础模块里自带 exfat，旧内核/云内核可能没有。omloader 会在启动 VM 前打印缺少哪个模块。上游：exfat 自 5.7、ntfs3 自 5.15 进入主线，但发行版是否把它们放进基础模块各不相同。
 
 | 场景 | 使用的内核 | 状态 |
 |---|---|---|
-| 容器 + `store.img` / Windows 分区 | 基础内核（6.12） | 可用（store.img 已由 e2e-store 验证） |
+| 容器 + `store.img` / Windows 分区 | 基础内核（7.3） | 可用（store.img 已由 e2e-store 验证） |
 | VM + `store.img` | 不需要（FIEMAP/FIBMAP + dm-linear） | 可用，与客户机内核无关 |
 | VM + Windows 分区，Ubuntu 26.10（内核 7.x） | 客户机 | 自带 exfat，已验证 |
 | VM + Windows 分区，Ubuntu 24.04 云内核（6.8） | 客户机 | 缺 exfat：`sudo apt install linux-modules-extra-$(uname -r)`（NTFS 用 ntfs-3g），已验证 |

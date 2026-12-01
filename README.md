@@ -83,7 +83,7 @@ Prefer menus? Run `omloader tui` ([docs/tui.md](docs/tui.md)).
 | `type` | What it is | Kernel | Snapshots | Main limits |
 |---|---|---|---|---|
 | `lxd-vm` | LXD *VM* image: a whole-disk image (`disk.qcow2` is converted to `base.raw` on import). "VM" names the format — nothing is virtualised. | the image's own (`kexec`) | `dm-snapshot` COW files | UEFI + GPT, root filesystem ext4 or xfs with `/boot` holding the kernel and initrd; no LVM/LUKS root; guest must use an initramfs the loader can extend (verified only on Debian/initramfs-tools guests); no independent data volumes; default accounts only (`oci`/`Oci123`, sudo, root, autologin — public password, see below), no clean unmount |
-| `lxd-container` | LXD *container* image: `rootfs.squashfs` (+ `metadata.yaml`) | the loader's (Debian 6.12), modules bind-mounted into the guest | `overlayfs` upper layers | needs a Linux root with an init; hardware support is whatever the loader's kernel offers; default console accounts are provisioned at boot (autologin: systemd and busybox-init guests; others get a busybox debug shell); data volumes `dir` / `ext4-file` |
+| `lxd-container` | LXD *container* image: `rootfs.squashfs` (+ `metadata.yaml`) | the loader's (7.3, trixie-backports), modules bind-mounted into the guest | `overlayfs` upper layers | needs a Linux root with an init; hardware support is whatever the loader's kernel offers; default console accounts are provisioned at boot (autologin: systemd and busybox-init guests; others get a busybox debug shell); data volumes `dir` / `ext4-file` |
 | `oci` | Docker/OCI image — **EXPERIMENTAL, on by default** (switch off: `experimental.oci_images: false`) | the loader's | `overlayfs` | needs images with systemd or a shell; no port mapping; proxy support uneven; application images usually have no init or login |
 
 Common to all types: the base image is read-only and checksummed, snapshots are never modified by booting (a snapshot boots as a throwaway layer), Linux guests only (use Ventoy for Windows),
@@ -160,7 +160,7 @@ Partition 2 (optional, recommended): ext4, label OMLOADER   -> /mnt/snap in the 
 ```
 
 **Bases and payload**
-- Keep **mini** as the default base; use a Debian live ISO only when newer hardware needs a newer kernel/firmware *(untested)*. Details: [docs/ventoy.md](docs/ventoy.md).
+- Keep **mini** as the default base; use a Debian live ISO only when mini lacks firmware for your hardware (live has the full firmware set) *(untested)*. Details: [docs/ventoy.md](docs/ventoy.md).
 - One payload file; keep its version equal to the mini ISO (rebuild together: `make iso payload`). Verify downloads with `sha256sum`.
 
 **Base: omloader-mini.iso vs. a Debian live ISO**
@@ -174,13 +174,13 @@ Releases ship one bundle zip (`omloader-mini.iso` + payload + config); a Debian 
 | Start from | Ventoy main menu or F6 | F6 menu only |
 | Payload | GRUB (F6) or read by stage 1 from the data partition | GRUB (F6) only |
 | Tools | ships kexec, qemu-img, kpartx, sgdisk | payload adds them where missing |
-| Kernel | Debian 13, 6.12 | Debian 13, 6.12 (a newer one only if Debian ships it) |
-| Firmware | selected set only: firmware-linux-free, amd/intel graphics, bnx2/bnx2x, misc-nonfree, realtek (no iwlwifi/atheros/brcm Wi-Fi) | Debian live's own firmware set |
-| NTFS data partition | in-kernel ntfs3 (ntfs-3g fallback) | ntfs-3g early in boot (store mapping untested) |
+| Kernel | 7.3 from trixie-backports | Debian 13, 6.12 (older than mini's) |
+| Firmware | selected set only, 20260916 from trixie-backports: firmware-linux-free, amd/intel graphics, bnx2/bnx2x, misc-nonfree, realtek (no iwlwifi/atheros/brcm Wi-Fi) | Debian live's own firmware set |
+| NTFS data partition | in-kernel `ntfs` driver (7.x replaced ntfs3; ntfs-3g fallback) | ntfs-3g early in boot (store mapping untested) |
 
 *Missing firmware in mini:* put the files into `<data>/omloader/firmware/` (same paths as `/lib/firmware`). At boot they are overlaid read-only on `/lib/firmware` and drivers that logged `Direct firmware load ... failed` are reloaded once. GPU drivers (amdgpu, i915, nouveau, xe, radeon) are never reloaded, so their firmware must be in the ISO, not in this folder.
 
-*When to use a Debian live ISO:* hardware is not detected in mini (NIC, Wi-Fi, GPU, storage controller; `dmesg | grep -i firmware` shows failed loads) and `omloader/firmware/` did not help; you need a newer kernel; or you want to compare against stock Debian when troubleshooting *(real hardware untested)*.
+*When to use a Debian live ISO:* hardware is not detected in mini (NIC, Wi-Fi, GPU, storage controller; `dmesg | grep -i firmware` shows failed loads) and `omloader/firmware/` did not help; you want to compare against stock Debian when troubleshooting *(real hardware untested)*.
 
 *How:*
 1. Download an official amd64 Debian 13 "trixie" live ISO from <https://www.debian.org/CD/live/> and verify it against `SHA256SUMS`. Other flavours than xfce are expected to work but untested.
@@ -199,12 +199,12 @@ Releases ship one bundle zip (`omloader-mini.iso` + payload + config); a Debian 
 - Example, 64 GB stick *(sizes illustrative, untested)*: data partition ~28 GB (ISOs ~2 GB, payload < 100 MB, 3-4 images at 3-8 GB each), OMLOADER ext4 ~32 GB, ~4 GB unallocated reserve. 128 GB: ~48 GB data / ~76 GB OMLOADER. Keep a few GiB free; a full COW layer breaks the guest.
 
 **Kernel requirements: who needs which module**
-- The base kernel (mini = Debian 13, and Debian live 13; both 6.12) provides `exfat`, `ntfs3` (or ntfs-3g), `dm` and `loop`. **Container guests run on the base kernel** and cannot add modules themselves, so they rely entirely on it; with the shipped bases they handle `store.img` and Windows (exFAT/NTFS) host partitions fine (`store.img`: verified by `make e2e-store`).
+- The base kernel (mini: 7.3 from trixie-backports; Debian live 13: 6.12) provides `exfat`, `ntfs3`/`ntfs` (or ntfs-3g), `dm` and `loop`. **Container guests run on the base kernel** and cannot add modules themselves, so they rely entirely on it; with the shipped bases they handle `store.img` and Windows (exFAT/NTFS) host partitions fine (`store.img`: verified by `make e2e-store`).
 - **VM guests** use their own kernel: `store.img` is mapped via FIEMAP, falling back to FIBMAP (exFAT on 6.12 has no FIEMAP), + dm-linear, so it does not depend on the guest kernel. Reading Windows partitions (`host_disks`) inside a VM does depend on it: newer kernels ship exfat in the base modules; older/cloud kernels may not. omloader prints which module is missing before booting the VM. Upstream: exfat is in mainline since 5.7, ntfs3 since 5.15, but whether a distro packages them in the base modules varies.
 
 | Scenario | Kernel used | Status |
 |---|---|---|
-| Container + `store.img` / Windows partitions | base (6.12) | works (store.img verified by e2e-store) |
+| Container + `store.img` / Windows partitions | base (7.3) | works (store.img verified by e2e-store) |
 | VM + `store.img` | not needed (FIEMAP/FIBMAP + dm-linear) | works, independent of the guest kernel |
 | VM + Windows partitions, Ubuntu 26.10 (kernel 7.x) | guest | exfat present, verified |
 | VM + Windows partitions, Ubuntu 24.04 cloud (6.8) | guest | exfat missing: `sudo apt install linux-modules-extra-$(uname -r)` (ntfs-3g for NTFS), verified |

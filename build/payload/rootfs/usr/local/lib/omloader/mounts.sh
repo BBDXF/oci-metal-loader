@@ -17,8 +17,15 @@ if [ "$1" = stop ]; then
     for l in $(losetup -j "$STOREFILE" --noheadings -O NAME 2>/dev/null); do losetup -d "$l" 2>/dev/null; done
   fi
   sync
-  if mountpoint -q /mnt/images; then umount /mnt/images 2>/dev/null || mount -o remount,ro /mnt/images 2>/dev/null; fi
+  if mountpoint -q /mnt/images; then umount /mnt/images 2>/dev/null || mount -i -o remount,ro /mnt/images 2>/dev/null; fi
   sync
+  # The ISO's host partition was mounted by stage 1 (/run/medium-host) and /mnt/images was only a bind of it: umount above left it rw.
+  # Kernels >= 6.14 clear the exFAT dirty flag (and the in-kernel ntfs driver of 7.x its dirty flag) only on remount-ro/umount, no longer on sync.
+  # (ntfs-3g/FUSE is handled below by the daemon exit.) `mount -i`: no mount.<fstype> helper: Debian's mount.ntfs is ntfs-3g, which refuses remounts.
+  if [ "$MEDIUM_HOST_RW" = 1 ] && [ -n "$MEDIUM_HOST_MNT" ] && mountpoint -q "$MEDIUM_HOST_MNT" && ! { [ "$MEDIUM_HOST_FS" = ntfs ] && [ "$MEDIUM_HOST_DRV" != ntfs3 ]; }; then
+    E=$(mount -i -o remount,ro "$MEDIUM_HOST_MNT" 2>&1) || { echo "omloader: remount ro of $MEDIUM_HOST_MNT refused: $E" > /dev/console 2>/dev/null; dmesg | tail -4 > /dev/console 2>/dev/null; }
+    sync
+  fi
   # NTFS host mounted by stage 1 with the ntfs-3g FALLBACK (rw): let the FUSE daemon exit cleanly (clears the NTFS dirty flag). The kernel
   # mount stays (the live root runs from the ISO on it), so do this last.
   if [ "$MEDIUM_HOST_FS" = ntfs ] && [ "$MEDIUM_HOST_RW" = 1 ] && [ "$MEDIUM_HOST_DRV" != ntfs3 ]; then
@@ -75,14 +82,14 @@ SNAPOK=0; STOREFILE=; STOREERR=; IMGRW=0
 if [ -n "$SNAPDEV" ]; then
   ST=$(blkid -o value -s TYPE "$SNAPDEV"); mount -t "$ST" -o rw "$SNAPDEV" /mnt/snap && SNAPOK=1
 fi
-# host partition (images; also the store file's host). NTFS: the in-kernel ntfs3 if the kernel has it (Debian 13's 6.12 does), else ntfs-3g
+# host partition (images; also the store file's host). NTFS: the in-kernel driver if the kernel has it (ntfs3 up to 7.0, "ntfs" from 7.1), else ntfs-3g
 # (FUSE). A dirty/hibernated (Windows fast startup) volume refuses rw: it is then mounted
 # read-only (images stay usable, a store file on it is not).
 IMAGES_ROOT=/mnt/snap/omloader/images
 if [ -n "$IMGDEV" ]; then
   T=$(blkid -o value -s TYPE "$IMGDEV"); MT=$T
   if [ "$T" = ntfs ]; then
-    if grep -qw ntfs3 /proc/filesystems || modprobe ntfs3 2>/dev/null; then MT=ntfs3; else MT=ntfs-3g; modprobe fuse 2>/dev/null; fi
+    if grep -qw ntfs3 /proc/filesystems || modprobe ntfs3 2>/dev/null; then MT=ntfs3; elif grep -qw ntfs /proc/filesystems || modprobe ntfs 2>/dev/null; then MT=ntfs; else MT=ntfs-3g; modprobe fuse 2>/dev/null; fi
   fi
   : > /run/omloader/hostmount.err
   # ntfs-3g is a FUSE daemon that must outlive `systemctl switch-root` (container handoff) and the guest's shutdown
@@ -90,12 +97,12 @@ if [ -n "$IMGDEV" ]; then
   # The ISO's host partition was already mounted by stage 1 (an NTFS one by ntfs-3g, which cannot be mounted twice): reuse it.
   hmount() { if [ "$MEDIUM_LIVE" = 1 ] && [ "$IMGDEV" = "$HOSTDEV" ] && mountpoint -q "$MEDIUM_HOST_MNT"; then
       # live-boot's findiso mount is read-only: remount rw for a rw request (best effort), then expose it on /mnt/images
-      if [ "$1" != "ro,noatime" ]; then mount -o remount,rw "$MEDIUM_HOST_MNT" || return 1; MEDIUM_HOST_RW=1; sed -i 's/^MEDIUM_HOST_RW=.*/MEDIUM_HOST_RW=1/' /run/omloader/medium.env; fi
+      if [ "$1" != "ro,noatime" ]; then mount -i -o remount,rw "$MEDIUM_HOST_MNT" || return 1; MEDIUM_HOST_RW=1; sed -i 's/^MEDIUM_HOST_RW=.*/MEDIUM_HOST_RW=1/' /run/omloader/medium.env; fi
       mount --bind "$MEDIUM_HOST_MNT" /mnt/images
     elif [ "$IMGDEV" = "$HOSTDEV" ] && [ "$T" = ntfs ] && mountpoint -q "$MEDIUM_HOST_MNT"; then
       grep -q " $MEDIUM_HOST_MNT .* ro[ ,]" /proc/mounts && [ "$1" != "ro,noatime" ] && { echo "host mounted read-only by stage 1" >&2; return 1; }
       mount --bind "$MEDIUM_HOST_MNT" /mnt/images
-    elif [ "$MT" = ntfs-3g ]; then bash -c 'exec -a @ntfs-3g /usr/bin/ntfs-3g "$@"' ntfs-3g "$IMGDEV" /mnt/images -o "$1"; else mount -t "$MT" -o "$1" "$IMGDEV" /mnt/images; fi; }
+    elif [ "$MT" = ntfs-3g ]; then bash -c 'exec -a @ntfs-3g /usr/bin/ntfs-3g "$@"' ntfs-3g "$IMGDEV" /mnt/images -o "$1"; else mount $([ "$MT" = ntfs ] && echo -i) -t "$MT" -o "$1" "$IMGDEV" /mnt/images; fi; }
   if hmount rw,noatime 2>>/run/omloader/hostmount.err; then
     IMAGES_ROOT=/mnt/images/omloader/images; IMGRW=1
   elif [ "$T" = ntfs ] && hmount ro,noatime 2>>/run/omloader/hostmount.err; then

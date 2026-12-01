@@ -132,7 +132,7 @@ BODY
 sect hc1 info | grep -q 'state: clean' && pass "hc1: NTFS-hosted store ext4 clean after poweroff" || fail "hc1: $(sect hc1 info | grep state)"
 sect hc1 info | grep -qE 'host_fs: (ntfs|fuseblk)' && pass "hc1: host fs reported as ntfs (fuseblk = ntfs-3g)" || fail "hc1: host fs: $(sect hc1 info | grep host_fs)"
 eq "$(rc hc1 check)" 0 "hc1: e2fsck -n clean"
-sect hc1 mnt | grep -qE 'ntfs3|fuseblk' && pass "hc1: host mounted rw by the NTFS driver (clean volume after the guest poweroff)" || fail "hc1: mount: $(sect hc1 mnt)"
+sect hc1 mnt | grep -qE ' (ntfs3|ntfs|fuseblk) ' && pass "hc1: host mounted rw by the NTFS driver (clean volume after the guest poweroff)" || fail "hc1: mount: $(sect hc1 mnt)"
 # dirty NTFS: mount rw (ntfs3 sets the dirty flag), then reset the machine without unmounting
 hook hc2 "omloader.store=off" <<'BODY'
 touch /mnt/images/dirtyme

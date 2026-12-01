@@ -9,6 +9,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"omloader/internal/snapmgr"
 	"omloader/internal/snapshot"
 )
 
@@ -141,11 +142,40 @@ func allZero(b []byte) bool {
 	return true
 }
 
+// FullCopy copies src to dst writing every byte (zeros included) and fsyncs. For destinations that cannot hold holes (exFAT/vfat):
+// a skipped block there is allocated but never written, so its on-disk content is stale (kernel >= 6.14 exfat no longer zeroes it),
+// which a VM guest reading the file through its raw extents (FIEMAP/FIBMAP + dm-linear) would see.
+func FullCopy(src, dst string) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+	if err != nil {
+		return err
+	}
+	if _, err := io.CopyBuffer(out, in, make([]byte, 1<<20)); err != nil {
+		out.Close()
+		return err
+	}
+	if err := out.Sync(); err != nil {
+		out.Close()
+		return err
+	}
+	return out.Close()
+}
+
 func (o DMOptions) copyFn() func(src, dst string) error {
 	if o.Copy != nil {
 		return o.Copy
 	}
-	return SparseCopy
+	return func(src, dst string) error {
+		if t, err := snapmgr.RealFSType(filepath.Dir(dst)); err == nil && snapmgr.NoSparse(t) {
+			return FullCopy(src, dst)
+		}
+		return SparseCopy(src, dst)
+	}
 }
 
 // ExportDM writes the state of a snapshot as a raw (or qcow2) disk image.

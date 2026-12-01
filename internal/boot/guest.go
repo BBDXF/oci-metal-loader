@@ -287,11 +287,7 @@ func GuestAssemble(p *GuestPlan, r Runner, o GuestOptions) (string, error) {
 		if s.RW {
 			mode = "rw"
 		}
-		args := []string{"-o", mode}
-		if s.FSType != "" {
-			args = append([]string{"-t", s.FSType}, args...)
-		}
-		if _, err := r.Run("mount", append(args, dev, mnt)...); err != nil {
+		if err := mountFS(r, s.FSType, []string{"-o", mode}, dev, mnt); err != nil {
 			return "", err
 		}
 		logf("storage %s: %s mounted %s on %s", s.ID, dev, mode, mnt)
@@ -393,4 +389,36 @@ func gout(w io.Writer) io.Writer {
 		return io.Discard
 	}
 	return w
+}
+
+// ntfsDrivers are the mount types tried, in order, for an NTFS volume (FSType "ntfs3" = "NTFS, whichever driver the kernel has"):
+// ntfs3 (in-kernel, <= 7.0), ntfs (the new in-kernel driver, 7.1+, which replaced ntfs3) and ntfs-3g (FUSE).
+var ntfsDrivers = []string{"ntfs3", "ntfs", "ntfs-3g"}
+
+// mountFS runs `mount [-t fs] <args> dev mnt`; for NTFS (fs "ntfs3"/"ntfs") the other drivers are tried when one is missing or refuses.
+// args are the options without -t (e.g. "-o", "rw").
+func mountFS(r Runner, fs string, args []string, dev, mnt string) error {
+	if fs != "ntfs3" && fs != "ntfs" {
+		a := args
+		if fs != "" {
+			a = append([]string{"-t", fs}, args...)
+		}
+		_, err := r.Run("mount", append(a, dev, mnt)...)
+		return err
+	}
+	var first error
+	for _, d := range ntfsDrivers {
+		a := append([]string{"-t", d}, args...)
+		if d == "ntfs" {
+			a = append([]string{"-i"}, a...) // -i: no mount.ntfs helper (= ntfs-3g on Debian): the in-kernel driver
+		}
+		_, err := r.Run("mount", append(a, dev, mnt)...)
+		if err == nil {
+			return nil
+		}
+		if first == nil {
+			first = err
+		}
+	}
+	return first
 }

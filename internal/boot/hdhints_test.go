@@ -45,3 +45,15 @@ func TestHostDiskHints(t *testing.T) {
 		t.Fatal(rd)
 	}
 }
+
+// Kernel >= 7.1 has the new in-kernel NTFS driver as module "ntfs" (no ntfs3): no hint then.
+func TestHostDiskHintsNewNTFSModule(t *testing.T) {
+	root := t.TempDir()
+	pl := []HostDiskPlan{{Name: "sda", Parts: []HostPartPl{{N: 2, Name: "D", FS: "ntfs"}}}}
+	if h := HostDiskHints(modRunner{map[string]bool{"ntfs": true}}, root, "7.3.4", config.HostDisks{}, pl); h != nil {
+		t.Fatalf("hint despite ntfs module: %v", h)
+	}
+	if h := HostDiskHints(modRunner{map[string]bool{}}, root, "7.3.4", config.HostDisks{}, pl); h["sda/D"] == "" {
+		t.Fatal("no hint without any ntfs driver")
+	}
+}

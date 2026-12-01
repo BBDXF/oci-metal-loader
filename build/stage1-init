@@ -49,6 +49,8 @@ resolve_dev() { case "$1" in LABEL=*) blkid -L "${1#LABEL=}";; UUID=*) blkid -U 
 NTFSDRV=
 ntfs_mnt() { # $1 = ro|rw, $2 = device, $3 = mount point; ntfs3 first, ntfs-3g fallback
   if [ "$NTFSNO3" != 1 ] && mount -t ntfs3 -o "$1,noatime,iocharset=utf8" "$2" "$3" 2>/run/ntfs.err; then NTFSDRV=ntfs3; return 0; fi
+  # kernel >= 7.1 dropped ntfs3 for the new in-kernel driver registered as plain "ntfs" (kept under the NTFSDRV=ntfs3 name = "in-kernel")
+  if [ "$NTFSNO3" != 1 ] && mount -t ntfs -o "$1,noatime,iocharset=utf8" "$2" "$3" 2>/run/ntfs.err; then NTFSDRV=ntfs3; return 0; fi
   echo "OMLOADER_STAGE1: ntfs3 $1 mount of $2 failed ($(tail -1 /run/ntfs.err 2>/dev/null)): fallback ntfs-3g"
   if @ntfs-3g "$2" "$3" -o "$1,noatime" 2>/run/ntfs.err; then NTFSDRV=ntfs-3g; return 0; fi
   return 1

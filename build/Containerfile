@@ -6,15 +6,20 @@ ARG DEBIAN_RELEASE=trixie
 FROM debian:${DEBIAN_RELEASE} AS live
 ARG DEBIAN_RELEASE
 ARG DEBIAN_MIRROR=http://deb.debian.org/debian
+# KERNEL_SUITE=backports (default; "stable" = Debian 13 6.12): kernel + firmware-* from $DEBIAN_RELEASE-backports
+ARG KERNEL_SUITE=backports
 ENV DEBIAN_FRONTEND=noninteractive
 RUN sed -i "s#http://deb.debian.org/debian#$DEBIAN_MIRROR#g; s#^Components: main\$#Components: main non-free-firmware#" /etc/apt/sources.list.d/debian.sources
+RUN if [ "$KERNEL_SUITE" = backports ]; then \
+      printf 'Types: deb\nURIs: %s\nSuites: %s-backports\nComponents: main non-free-firmware\nSigned-By: /usr/share/keyrings/debian-archive-keyring.gpg\n' "$DEBIAN_MIRROR" "$DEBIAN_RELEASE" > /etc/apt/sources.list.d/backports.sources; fi
 RUN apt-get update && apt-get install -y --no-install-recommends \
       systemd systemd-sysv systemd-resolved udev dbus kmod \
       util-linux e2fsprogs exfatprogs ntfs-3g xfsprogs squashfs-tools lvm2 dmsetup kpartx kexec-tools qemu-utils xz-utils \
       parted gdisk fdisk cryptsetup \
       iproute2 iputils-ping ca-certificates curl iwd wireless-regdb \
-      linux-image-amd64 firmware-linux-free firmware-amd-graphics firmware-intel-graphics firmware-bnx2 firmware-bnx2x firmware-misc-nonfree firmware-realtek \
+      $( [ "$KERNEL_SUITE" = backports ] || echo linux-image-amd64 firmware-amd-graphics firmware-intel-graphics firmware-bnx2 firmware-bnx2x firmware-misc-nonfree firmware-realtek ) firmware-linux-free \
       less nano vim-tiny busybox-static procps pciutils usbutils \
+ && if [ "$KERNEL_SUITE" = backports ]; then apt-get install -y --no-install-recommends -t ${DEBIAN_RELEASE}-backports linux-image-amd64 firmware-amd-graphics firmware-intel-graphics firmware-bnx2 firmware-bnx2x firmware-misc-nonfree firmware-realtek; fi \
  && rm -f /boot/initrd.img-* \
  && rm -rf /var/lib/apt/lists/* /var/cache/apt/* /var/log/* /usr/share/man /usr/share/info /usr/share/lintian /usr/share/locale \
  && find /usr/share/doc -type f ! -name copyright -delete \

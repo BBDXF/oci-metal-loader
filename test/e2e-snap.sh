@@ -14,7 +14,10 @@ if [ -z "${SKIP_BUILD:-}" ]; then
   [ -n "${SKIP_ISO:-}" ] || $ROOT/build/build-iso.sh
   [ -n "${NO_VM:-}" ] || [ -f $O/fixture.raw ] || $T/make-fixture.sh
   $T/make-fixture-oci.sh
-  P1_MB=${P1_MB:-2300} DISK_GB=4 NAME=omlfixture NO_VM=${NO_VM:-} $T/make-disk.sh
+  # vm_root_size off: the VM root stays 1 GiB. flatten/export copy base-size bytes; with the default 20G growth the guest's new files
+  # can land in the grown area (beyond the base size) and are lost in a flat image (the 20G growth itself is covered by e2e-vmroot)
+  rm -rf $W/snapx; mkdir -p $W/snapx/omloader; printf 'guest_defaults:\n  vm_root_size: off\n' > $W/snapx/omloader/boot.yaml
+  P1_MB=${P1_MB:-2300} DISK_GB=4 NAME=omlfixture NO_VM=${NO_VM:-} VTOY_EXTRA=$W/snapx $T/make-disk.sh
 fi
 set +e
 cp --sparse=always $O/usb.raw $O/usb-run.raw; export DISK=$O/usb-run.raw

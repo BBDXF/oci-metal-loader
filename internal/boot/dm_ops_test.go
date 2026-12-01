@@ -149,3 +149,24 @@ func TestSparseCopy(t *testing.T) {
 		t.Fatal("size lost", st.Size())
 	}
 }
+
+func TestFullCopy(t *testing.T) {
+	d := t.TempDir()
+	src, dst := filepath.Join(d, "s"), filepath.Join(d, "d")
+	data := make([]byte, 3<<20+5)
+	copy(data[1<<20:], "hello")
+	os.WriteFile(src, data, 0o644)
+	if err := FullCopy(src, dst); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := os.ReadFile(dst)
+	if string(got) != string(data) {
+		t.Fatal("content mismatch")
+	}
+	// all-zero source: still every byte written (no holes), size kept
+	os.WriteFile(src, make([]byte, 2<<20), 0o644)
+	FullCopy(src, dst)
+	if st, _ := os.Stat(dst); st.Size() != 2<<20 {
+		t.Fatal("size", st.Size())
+	}
+}
