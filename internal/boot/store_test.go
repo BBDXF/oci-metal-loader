@@ -171,3 +171,19 @@ func TestModuleDetectionFakeTrees(t *testing.T) {
 		t.Fatal(fs)
 	}
 }
+
+func TestExtentsHint(t *testing.T) {
+	if extentsHint([]StorageRef{{Loop: &FileRef{}}}) != "" {
+		t.Fatal("no reason, no hint")
+	}
+	h := extentsHint([]StorageRef{{Loop: &FileRef{}, ExtentsErr: "FIEMAP x: inappropriate ioctl"}})
+	if !strings.Contains(h, "FIEMAP mapping unavailable: FIEMAP x") {
+		t.Fatal(h)
+	}
+	if extentsHint([]StorageRef{{Loop: &FileRef{}, Extents: []Extent{{}}, ExtentsErr: "x"}}) != "" {
+		t.Fatal("extents present")
+	}
+	if _, err := ValidateExtents([]Extent{{Length: 4096, Flags: fiemapUnwritten}}, 4096); err == nil {
+		t.Fatal("unwritten must be rejected")
+	}
+}
