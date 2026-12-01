@@ -28,6 +28,8 @@ const usage = `usage:
   omloader guest-assemble --plan /omloader/plan.json   (runs inside the guest initramfs)
   omloader snapshot <op> ...   (run 'omloader snapshot' for the operations)
   omloader store create|info|check|grow|find ...   (ext4 store FILE on exFAT/NTFS: see docs/store-file.md)
+  omloader inject-cpio [-o omloader-init.cpio] [--stage build/live/rootfs] [--gzip] [--force]
+            (Ventoy F6 live boot, Ubuntu casper prototype: hook + this binary + scripts/units from --stage; docs/ventoy.md)
   omloader import lxd PATH --name N --out IMAGES_ROOT [--force] [--autologin] [--data SPEC]...
 ` + usageM4 + `  EXPERIMENTAL Docker/OCI images (on by default; switch off with experimental.oci_images: false, OML_EXPERIMENTAL=off or omloader.experimental=off):
     omloader import oci-dir|oci-archive|docker-archive PATH --name N --out IMAGES_ROOT ...   and  boot of type: oci images
@@ -55,9 +57,12 @@ func run(args []string, out, errw io.Writer) int {
 	if len(args) >= 1 && (args[0] == "version" || args[0] == "--version") {
 		return runVersion(args[1:], out, errw)
 	}
-	if len(args) < 1 || (len(args) < 2 && args[0] != "boot" && args[0] != "guest-assemble" && args[0] != "snapshot" && args[0] != "tui") {
+	if len(args) < 1 || (len(args) < 2 && args[0] != "boot" && args[0] != "inject-cpio" && args[0] != "guest-assemble" && args[0] != "snapshot" && args[0] != "tui") {
 		fmt.Fprint(errw, usage)
 		return 1
+	}
+	if args[0] == "inject-cpio" {
+		return runInjectCPIO(args[1:], out, errw)
 	}
 	if h, ok := m4Commands[args[0]]; ok {
 		return h(args[1:], out, errw)

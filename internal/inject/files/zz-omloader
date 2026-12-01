@@ -1,0 +1,26 @@
+#!/bin/sh
+# omloader inject (Ubuntu casper prototype): copy the omloader payload from the
+# initramfs (/omloader-inject, appended cpio) into the live root ${rootmnt}.
+PREREQ=""
+prereqs() { echo "$PREREQ"; }
+case "$1" in prereqs) prereqs; exit 0;; esac
+
+src=/omloader-inject/root
+dst="${rootmnt:-/root}"
+log() { echo "omloader-inject: $*"; [ -w /dev/kmsg ] && echo "omloader-inject: $*" >/dev/kmsg; }
+
+if [ ! -d "$src" ]; then
+	log "ERROR: $src missing (inject cpio not loaded as initrd?)"
+	exit 0
+fi
+if [ ! -d "$dst/etc" ]; then
+	log "ERROR: live root $dst/etc not found; not a casper live boot?"
+	exit 0
+fi
+if ! cp -a "$src/." "$dst/"; then
+	log "ERROR: copy $src -> $dst failed"
+	exit 0
+fi
+echo "mode=live" >"$dst/etc/omloader-injected"
+log "payload installed into $dst (mode=live)"
+exit 0
