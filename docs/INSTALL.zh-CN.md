@@ -90,10 +90,12 @@
 **不经 Ventoy** 时（或在 GRUB 条目上按 `e` 编辑），可用内核参数：`omloader.image=ubuntu-noble omloader.snapshot=current` 立即启动、没有倒计时（优先于 `boot.yaml`）；更多参数见 `boot.extra_cmdline_flags`（[第 11 节](#11-内核命令行参数omloader)）。
 **故障排查：** *Ventoy 显示菜单并一直等待* → `VTOY_DEFAULT_IMAGE` 与 ISO 路径/文件名不符（或 `ventoy.json` 不在第一分区的 `ventoy/` 下）。*Ventoy 询问启动模式* → 选 *normal*（或 *GRUB2*）一次；memdisk 模式对该 ISO 无效，见 [ventoy.md](ventoy.md)。*进入了 TUI 而不是镜像* → 找不到/无效的 `boot.yaml`（`omloader config validate -c boot.yaml`）、`default_image` 为空、`last` 尚无记录，或按过键。快照要持久保存需要存储（第 3 节）。*（仅在 QEMU 中验证，真机未测试。）*
 
+**F6 双层菜单（mini / live，仅 Ubuntu 原型）：** 把配置包里的 `ventoy/ventoy_grub.cfg` 拷到盘上的 `/ventoy/`，在 Ventoy 主菜单按 **F6** 打开（不替换主菜单）。第一项（默认，超时 8 秒，可改 `set timeout`）启动 `omloader/omloader-mini.iso`，对应 `boot.yaml` 的 `boot.mode: mini`；其后每个 `omloader/lives/*.iso` 一项，对应 `boot.mode: live`：GRUB 加载 ISO 内的 `/casper/vmlinuz`+`/casper/initrd`，并追加 `omloader/inject/omloader-init.cpio`（`make inject-cpio` 生成，不压缩 newc）。不支持 `auto`，也没有 `live_names`。文件缺失或加载失败时会打印路径与处理办法并等待按键，不会静默兜底。详见 [ventoy.md](ventoy.md)。
+
 ### 加载器如何选择 ISO / 数据分区 / 配置 / 存储
 | 项目 | 顺序（先匹配者生效） |
 |---|---|
-| ISO | `omloader.live=`/标签 `OMLOADER_LIVE`/光驱 > iso-scan：先查看起来像 Ventoy 的分区；每个分区内 `omloader.isofile=` > `VTOY_DEFAULT_SEARCH_ROOT` > `VTOY_DEFAULT_IMAGE` > `omloader/` 目录 > 标签为 `OMLOADER_LIVE` 的任意 `*.iso`（见 [ventoy.md](ventoy.md)） |
+| ISO | `omloader.live=`/标签 `OMLOADER_LIVE` > 含 `live/live.squashfs` 的任意块设备（光驱、`/dev/mapper/*`、磁盘）> iso-scan：先查看起来像 Ventoy 的分区；每个分区内 `omloader.isofile=` > `VTOY_DEFAULT_SEARCH_ROOT` > `VTOY_DEFAULT_IMAGE` > `omloader/omloader*.iso`、`/omloader.iso`、`/ISO/omloader.iso` > 标签为 `OMLOADER_LIVE` 的任意 `*.iso`（见 [ventoy.md](ventoy.md)） |
 | 数据分区 | `omloader.data=` > 标签 `VTOYDATA` > 存放 ISO 的分区 |
 | `boot.yaml` | 数据分区的 `omloader/boot.yaml` > `OMLOADER` 分区 > ISO 所在分区 |
 | 存储 | **任意**磁盘上标签为 `OMLOADER` 的 ext4/xfs/btrfs 分区 > `omloader/` 下的存储文件（见 [store-file.md](store-file.md)）> 内存（不持久） |

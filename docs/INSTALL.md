@@ -96,7 +96,7 @@ Two independent countdowns chain together: **Ventoy** picks the ISO, then **omlo
 ### How the loader chooses ISO / data partition / config / store
 | What | Order (first match wins) |
 |---|---|
-| ISO | `omloader.live=`/label `OMLOADER_LIVE`/CD-ROM > iso-scan: Ventoy-looking partitions first; per partition `omloader.isofile=` > `VTOY_DEFAULT_SEARCH_ROOT` > `VTOY_DEFAULT_IMAGE` > `omloader/` dir > any `*.iso` labelled `OMLOADER_LIVE` (see [ventoy.md](ventoy.md)) |
+| ISO | `omloader.live=`/label `OMLOADER_LIVE` > any block device holding `live/live.squashfs` (CD-ROM, `/dev/mapper/*`, disks) > iso-scan: Ventoy-looking partitions first; per partition `omloader.isofile=` > `VTOY_DEFAULT_SEARCH_ROOT` > `VTOY_DEFAULT_IMAGE` > `omloader/omloader*.iso`, `/omloader.iso`, `/ISO/omloader.iso` > any `*.iso` labelled `OMLOADER_LIVE` (see [ventoy.md](ventoy.md)) |
 | Data partition | `omloader.data=` > label `VTOYDATA` > the partition holding the ISO |
 | `boot.yaml` | `omloader/boot.yaml` on the data partition > on the `OMLOADER` partition > on the ISO partition |
 | Store | `OMLOADER`-labelled ext4/xfs/btrfs partition on **any** disk > store file under `omloader/` (see [store-file.md](store-file.md)) > RAM (not persistent) |
