@@ -67,9 +67,10 @@ sect() { sed -n "/TAG:$2:BEGIN/,/TAG:$2:END/p" $W/$1.clean; }
 waitfor() { for i in $(seq 1 $3); do clean $1; grep -aqE "$2" $W/$1.clean && return 0; sleep 1; done; return 1; }
 common() { # $1 tag, $2 rw|ro
   local t=$1
+  # (the serial 'iso-scan: dev=..' line can be split by kernel printk: medium.env is checked instead)
   # grep the whole console (kernel printk (loop1: detected capacity change) can land in the MIDDLE of the stage-1 line on the serial console, so only the line prefix + medium.env are checked) (not just the first "live medium" line: serial/console interleaving can split it); dump stage 1 on failure
   L=$(grep -a 'OMLOADER_STAGE1: live medium' $W/$t.clean | head -1); echo "--- $t: $L"
-  grep -aqE 'iso-scan: dev=/dev/vda1 fs=ntfs file=' $W/$t.clean && sect $t medium | grep -q 'omloader/omloader.iso' && pass "$t: stage 1 found the ISO on the NTFS partition (in-kernel ntfs3)" || { fail "$t: stage 1 line: $L"; grep -a 'STAGE1' $W/$t.clean | head -20; }
+  sect $t medium | grep -q 'MEDIUM_VIA=iso-scan' && sect $t medium | grep -q 'MEDIUM_HOST_DEV=/dev/vda1' && sect $t medium | grep -q 'MEDIUM_HOST_FS=ntfs' && sect $t medium | grep -q 'omloader/omloader.iso' && pass "$t: stage 1 found the ISO on the NTFS partition (in-kernel driver)" || { fail "$t: stage 1 line: $L"; grep -a 'STAGE1' $W/$t.clean | head -20; }
   sect $t env | grep -q 'IMGDEV=/dev/vda1' && pass "$t: data partition = the ISO's partition (label VHDX, no VTOYDATA: fallback)" || fail "$t: env: $(sect $t env | tr '\n' ' ')"
   sect $t env | grep -q 'IMAGES_ROOT=/mnt/images/omloader/images' && sect $t ls | grep -qx omloci && pass "$t: images from omloader/images visible (omloci)" || fail "$t: images: $(sect $t ls | tr '\n' ' ')"
   sect $t snap | grep -q 'RC=0' && pass "$t: image omloci resolved by the CLI list (image.yaml read from NTFS)" || fail "$t: snapshot list: $(sect $t snap | tr '\n' ' ')"
