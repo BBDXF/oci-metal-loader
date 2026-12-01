@@ -18,12 +18,27 @@ fatal() {
 	exit 1
 }
 
+# cp_noclobber SRC DST: copy files/symlinks that do not exist in DST yet, recursing into directories
+# (busybox `cp -an` skips a whole directory tree once the directory itself exists).
+cp_noclobber() {
+	for s in "$1"/* "$1"/.[!.]*; do
+		[ -e "$s" ] || [ -L "$s" ] || continue
+		t="$2/${s##*/}"
+		if [ -d "$s" ] && [ ! -L "$s" ]; then
+			[ -d "$t" ] || mkdir -p "$t" || return 1
+			cp_noclobber "$s" "$t" || return 1
+		elif [ ! -e "$t" ] && [ ! -L "$t" ]; then
+			cp -a "$s" "$t" || return 1
+		fi
+	done
+}
+
 [ -d "$src" ] || fatal "$src missing (payload not loaded as an extra initrd)" "copy out/omloader-payload.cpio.gz to <data>/omloader/inject/omloader-payload.cpio.gz and boot via the Ventoy F6 menu"
 [ -d "$dst/etc" ] || fatal "live root $dst/etc not found" "only Debian live ISOs (live-boot) are supported"
 cp -af "$src/." "$dst/" || fatal "copy $src -> $dst failed" "check free RAM of the live overlay"
 # add-on tools (kexec, qemu-img, ... + libs): never replace what the base already ships
 if [ -d /omloader-payload/extra ]; then
-	cp -an /omloader-payload/extra/. "$dst/" || fatal "copy /omloader-payload/extra -> $dst failed" "check free RAM of the live overlay"
+	cp_noclobber /omloader-payload/extra "$dst" || fatal "copy /omloader-payload/extra -> $dst failed" "check free RAM of the live overlay"
 fi
 printf 'mode=live\nbase=debian\n' >"$dst/etc/omloader-injected"
 log "payload installed into $dst (mode=live base=debian)"

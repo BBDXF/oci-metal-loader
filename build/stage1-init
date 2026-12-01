@@ -203,14 +203,28 @@ payload_fail() { # $1 = message, $2 = fix hint
   printf '\n*** omloader payload missing ***\n%s\nfix: %s\nThis is the bare omloader base (no omloader, no autologin): log in as root (empty password).\n\n' "$1" "$2" >> /newroot/etc/issue
   printf '\n*** omloader payload missing: %s ***\nfix: %s\n\n' "$1" "$2" >> /newroot/etc/motd
 }
+# cp_noclobber SRC DST: copy files/symlinks that do not exist in DST yet, recursing into directories
+# (busybox `cp -an` skips a whole directory tree once the directory itself exists).
+cp_noclobber() {
+  for s in "$1"/* "$1"/.[!.]*; do
+    [ -e "$s" ] || [ -L "$s" ] || continue
+    t="$2/${s##*/}"
+    if [ -d "$s" ] && [ ! -L "$s" ]; then
+      [ -d "$t" ] || mkdir -p "$t" || return 1
+      cp_noclobber "$s" "$t" || return 1
+    elif [ ! -e "$t" ] && [ ! -L "$t" ]; then
+      cp -a "$s" "$t" || return 1
+    fi
+  done
+}
 PAYLOAD_SRC=
 if [ -d /omloader-payload/root ]; then
-  cp -af /omloader-payload/root/. /newroot/ && { [ ! -d /omloader-payload/extra ] || cp -an /omloader-payload/extra/. /newroot/; } && PAYLOAD_SRC=initrd || payload_fail "copy of /omloader-payload/root into the new root failed" "check RAM; rebuild the payload (make payload)"
+  cp -af /omloader-payload/root/. /newroot/ && { [ ! -d /omloader-payload/extra ] || cp_noclobber /omloader-payload/extra /newroot; } && PAYLOAD_SRC=initrd || payload_fail "copy of /omloader-payload/root into the new root failed" "check RAM; rebuild the payload (make payload)"
 elif [ -f "$HOST$PLD" ]; then
   mkdir -p /run/pl
   if gunzip -c "$HOST$PLD" 2>/run/pl.err | (cd /run/pl && cpio -idm --quiet 2>>/run/pl.err) && [ -d /run/pl/omloader-payload/root ] \
      && cp -af /run/pl/omloader-payload/root/. /newroot/ \
-     && { [ ! -d /run/pl/omloader-payload/extra ] || cp -an /run/pl/omloader-payload/extra/. /newroot/; }; then PAYLOAD_SRC=file:$HOST$PLD
+     && { [ ! -d /run/pl/omloader-payload/extra ] || cp_noclobber /run/pl/omloader-payload/extra /newroot; }; then PAYLOAD_SRC=file:$HOST$PLD
   else payload_fail "cannot unpack $HOST$PLD ($(tail -1 /run/pl.err 2>/dev/null))" "rebuild with 'make payload' (format cpio.gz) and copy out/omloader-payload.cpio.gz to $PLD"; fi
   rm -rf /run/pl
 else
