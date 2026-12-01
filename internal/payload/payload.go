@@ -46,9 +46,13 @@ func HookFiles() []File {
 
 // Tree reads dir recursively and returns its files/symlinks as live-root payload members
 // (Dir/root/<relative path>), preserving modes and symlinks. An empty or missing tree is an error.
-func Tree(dir string) ([]File, error) {
+func Tree(dir string) ([]File, error) { return TreeAt(dir, "root") }
+
+// TreeAt is Tree with the members placed under Dir/<sub>/ ("root": omloader files, copied over the base;
+// "extra": add-on tools such as kexec + libs, copied without overwriting what the base already has).
+func TreeAt(dir, sub string) ([]File, error) {
 	var out []File
-	root := Dir + "/root/"
+	root := Dir + "/" + sub + "/"
 	err := filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
 		if err != nil || p == dir {
 			return err

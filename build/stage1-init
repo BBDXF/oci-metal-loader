@@ -205,11 +205,12 @@ payload_fail() { # $1 = message, $2 = fix hint
 }
 PAYLOAD_SRC=
 if [ -d /omloader-payload/root ]; then
-  cp -af /omloader-payload/root/. /newroot/ && PAYLOAD_SRC=initrd || payload_fail "copy of /omloader-payload/root into the new root failed" "check RAM; rebuild the payload (make payload)"
+  cp -af /omloader-payload/root/. /newroot/ && { [ ! -d /omloader-payload/extra ] || cp -an /omloader-payload/extra/. /newroot/; } && PAYLOAD_SRC=initrd || payload_fail "copy of /omloader-payload/root into the new root failed" "check RAM; rebuild the payload (make payload)"
 elif [ -f "$HOST$PLD" ]; then
   mkdir -p /run/pl
   if gunzip -c "$HOST$PLD" 2>/run/pl.err | (cd /run/pl && cpio -idm --quiet 2>>/run/pl.err) && [ -d /run/pl/omloader-payload/root ] \
-     && cp -af /run/pl/omloader-payload/root/. /newroot/; then PAYLOAD_SRC=file:$HOST$PLD
+     && cp -af /run/pl/omloader-payload/root/. /newroot/ \
+     && { [ ! -d /run/pl/omloader-payload/extra ] || cp -an /run/pl/omloader-payload/extra/. /newroot/; }; then PAYLOAD_SRC=file:$HOST$PLD
   else payload_fail "cannot unpack $HOST$PLD ($(tail -1 /run/pl.err 2>/dev/null))" "rebuild with 'make payload' (format cpio.gz) and copy out/omloader-payload.cpio.gz to $PLD"; fi
   rm -rf /run/pl
 else

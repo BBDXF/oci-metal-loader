@@ -16,7 +16,7 @@ func runPayload(args []string, out, errw io.Writer) int {
 	src := fs.String("src", "build/payload/rootfs", "rootfs tree with the omloader-specific files (scripts, units, banner, autologin)")
 	format := fs.String("format", "cpio.gz", "cpio.gz (default) or cpio (uncompressed newc)")
 	force := fs.Bool("force", false, "overwrite the output file")
-	add := fs.String("add", "", "optional directory copied verbatim into the live root (Debian live has no kexec: usr/sbin/kexec + libs)")
+	add := fs.String("add", "", "optional directory copied into the live root without overwriting existing files (Debian live has no kexec: usr/sbin/kexec + libs)")
 	sources := fs.String("sources", "configs/sources.yaml", "sources catalog installed as /etc/omloader/sources.yaml ('' = none)")
 	if err := fs.Parse(args); err != nil {
 		return 1
@@ -38,7 +38,7 @@ func runPayload(args []string, out, errw io.Writer) int {
 	}
 	var xf []payload.File
 	if *add != "" {
-		if xf, err = payload.Tree(*add); err != nil {
+		if xf, err = payload.TreeAt(*add, "extra"); err != nil {
 			return fail(err)
 		}
 	}

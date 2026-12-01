@@ -20,7 +20,11 @@ fatal() {
 
 [ -d "$src" ] || fatal "$src missing (payload not loaded as an extra initrd)" "copy out/omloader-payload.cpio.gz to <data>/omloader/inject/omloader-payload.cpio.gz and boot via the Ventoy F6 menu"
 [ -d "$dst/etc" ] || fatal "live root $dst/etc not found" "only Debian live ISOs (live-boot) are supported"
-cp -a "$src/." "$dst/" || fatal "copy $src -> $dst failed" "check free RAM of the live overlay"
+cp -af "$src/." "$dst/" || fatal "copy $src -> $dst failed" "check free RAM of the live overlay"
+# add-on tools (kexec, qemu-img, ... + libs): never replace what the base already ships
+if [ -d /omloader-payload/extra ]; then
+	cp -an /omloader-payload/extra/. "$dst/" || fatal "copy /omloader-payload/extra -> $dst failed" "check free RAM of the live overlay"
+fi
 printf 'mode=live\nbase=debian\n' >"$dst/etc/omloader-injected"
 log "payload installed into $dst (mode=live base=debian)"
 exit 0
