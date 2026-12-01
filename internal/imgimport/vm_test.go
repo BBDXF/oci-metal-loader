@@ -1,6 +1,7 @@
 package imgimport
 
 import (
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -103,5 +104,12 @@ func TestProbeAndImportVM(t *testing.T) {
 	}
 	if _, err := Import(Options{Kind: "lxd-vm", Path: disk, Name: "vm3", Out: out, Runner: r, Data: []string{"a:/a:dir"}}); err == nil {
 		t.Fatal("data on vm")
+	}
+}
+
+func TestConvertErrorENOSPC(t *testing.T) {
+	e := convertError(fmt.Errorf("x"), "qemu-img: error while writing: No space left on device\n", t.TempDir()+"/base.raw")
+	if !strings.Contains(e.Error(), "No space left") || !strings.Contains(e.Error(), "free") {
+		t.Fatal(e)
 	}
 }
