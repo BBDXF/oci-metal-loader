@@ -705,14 +705,15 @@ func (o Options) bindHostDisks(r Runner, cfg config.HostDisks, warn io.Writer) {
 					mo = "rw"
 				}
 				args := []string{"-o", mo}
-				if p.FSType == "ntfs" {
-					args = append([]string{"-t", "ntfs3"}, args...)
-				}
 				if err := runCmd(r, "mkdir", "-p", from); err != nil {
 					fmt.Fprintf(warn, "warning: host disks: %v\n", err)
 					continue
 				}
-				if err := runCmd(r, "mount", append(args, p.Dev, from)...); err != nil {
+				fsArg := ""
+				if p.FSType == "ntfs" {
+					fsArg = "ntfs3" // mountFS tries ntfs3, ntfs (kernel >= 7.1), ntfs-3g
+				}
+				if err := mountFS(r, fsArg, args, p.Dev, from); err != nil {
 					fmt.Fprintf(warn, "warning: host disks: cannot mount %s (%v); skipped\n", p.Dev, err)
 					continue
 				}
@@ -794,7 +795,16 @@ func hdModule(fs string) string {
 	case "exfat", "vfat", "xfs", "btrfs":
 		return fs
 	case "ntfs", "ntfs3":
-		return "ntfs3"
+		return "ntfs3" // or "ntfs" (kernel >= 7.1): see hdModuleAlt
+	}
+	return ""
+}
+
+// hdModuleAlt is the alternative module name providing the same filesystem ("" = none): kernel 7.1 replaced ntfs3 by a new
+// in-kernel driver called "ntfs".
+func hdModuleAlt(mod string) string {
+	if mod == "ntfs3" {
+		return "ntfs"
 	}
 	return ""
 }
@@ -819,6 +829,10 @@ func HostDiskHints(r Runner, root, kver string, cfg config.HostDisks, pl []HostD
 			if !seen {
 				_, err := r.Run("modprobe", "-d", root, "-S", kver, "--show-depends", m)
 				ok = err == nil
+				if alt := hdModuleAlt(m); !ok && alt != "" {
+					_, err = r.Run("modprobe", "-d", root, "-S", kver, "--show-depends", alt)
+					ok = err == nil
+				}
 				have[m] = ok
 			}
 			if ok || m == "ntfs3" && hasNTFS3G {
@@ -826,7 +840,7 @@ func HostDiskHints(r Runner, root, kver string, cfg config.HostDisks, pl []HostD
 			}
 			name := m
 			if m == "ntfs3" {
-				name = "ntfs3 (or ntfs-3g)"
+				name = "ntfs3/ntfs (or ntfs-3g)"
 			}
 			out[d.Name+"/"+p.Name] = fmt.Sprintf("guest kernel %s has no %s module: %s/%s/%s will not mount. %s",
 				kver, name, cfg.Root(), d.Name, p.Name, hdInstallHint(osr, m))
