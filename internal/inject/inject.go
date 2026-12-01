@@ -21,6 +21,10 @@ var hookConf []byte
 
 // PayloadDir is where the payload sits inside the initramfs; the hook copies
 // PayloadDir/root/. into ${rootmnt}.
+// liveOrder is Debian live-boot's scripts/live-bottom/ORDER (the Debian initrd
+// has no such directory; scripts/live runs run_scripts /scripts/live-bottom).
+const liveOrder = "/scripts/live-bottom/zz-omloader \"$@\"\n[ -e /conf/param.conf ] && . /conf/param.conf\n"
+
 const PayloadDir = "omloader-inject"
 
 // File is one archive member (Path relative to the initramfs root).
@@ -36,6 +40,8 @@ func Files() []File {
 	return []File{
 		{Path: "scripts/casper-bottom/zz-omloader", Mode: 0o755, Data: hook},
 		{Path: "conf/conf.d/zz-omloader-hook", Mode: 0o644, Data: hookConf},
+		{Path: "scripts/live-bottom/zz-omloader", Mode: 0o755, Data: hook},
+		{Path: "scripts/live-bottom/ORDER", Mode: 0o644, Data: []byte(liveOrder)},
 	}
 }
 
@@ -84,11 +90,12 @@ func Payload(rootfs string, bin []byte) ([]File, error) {
 
 // Build returns the newc archive (hook + payload), uncompressed unless gz.
 // GRUB/Ventoy users should keep it uncompressed.
-func Build(rootfs string, bin []byte, gz bool) ([]byte, error) {
+func Build(rootfs string, bin []byte, gz bool, extra ...File) ([]byte, error) {
 	p, err := Payload(rootfs, bin)
 	if err != nil {
 		return nil, err
 	}
+	p = append(p, extra...)
 	all := append(Files(), p...)
 	sort.SliceStable(all, func(i, j int) bool { return all[i].Path < all[j].Path })
 	w := cpio.New()
@@ -103,4 +110,40 @@ func Build(rootfs string, bin []byte, gz bool) ([]byte, error) {
 		return w.Gzip()
 	}
 	return w.Bytes(), nil
+}
+
+// ExtraFiles reads dir and returns its files as live-root payload members
+// (e.g. usr/sbin/kexec), preserving modes and symlinks.
+func ExtraFiles(dir string) ([]File, error) {
+	var out []File
+	root := PayloadDir + "/root/"
+	err := filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
+		if err != nil || p == dir {
+			return err
+		}
+		rel, _ := filepath.Rel(dir, p)
+		rel = filepath.ToSlash(rel)
+		if d.Type()&os.ModeSymlink != 0 {
+			l, err := os.Readlink(p)
+			if err != nil {
+				return err
+			}
+			out = append(out, File{Path: root + rel, Link: l})
+			return nil
+		}
+		if d.IsDir() {
+			return nil
+		}
+		st, err := d.Info()
+		if err != nil {
+			return err
+		}
+		b, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		out = append(out, File{Path: root + rel, Mode: uint32(st.Mode().Perm()), Data: b})
+		return nil
+	})
+	return out, err
 }

@@ -16,6 +16,7 @@ func runInjectCPIO(args []string, out, errw io.Writer) int {
 	stage := fs.String("stage", "build/live/rootfs", "rootfs tree providing mounts.sh, autoboot.sh, units, banner, autologin")
 	gz := fs.Bool("gzip", false, "gzip the archive (keep off for GRUB/Ventoy)")
 	force := fs.Bool("force", false, "overwrite the output file")
+	extra := fs.String("extra", "", "directory copied verbatim into the live root (e.g. usr/sbin/kexec for Debian live)")
 	if err := fs.Parse(args); err != nil {
 		return 1
 	}
@@ -31,7 +32,13 @@ func runInjectCPIO(args []string, out, errw io.Writer) int {
 	if err != nil {
 		return fail(err)
 	}
-	b, err := inject.Build(*stage, bin, *gz)
+	var xf []inject.File
+	if *extra != "" {
+		if xf, err = inject.ExtraFiles(*extra); err != nil {
+			return fail(err)
+		}
+	}
+	b, err := inject.Build(*stage, bin, *gz, xf...)
 	if err != nil {
 		return fail(err)
 	}

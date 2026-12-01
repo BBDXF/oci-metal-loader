@@ -1,5 +1,5 @@
 #!/bin/sh
-# omloader inject (Ubuntu casper prototype): copy the omloader payload from the
+# omloader inject (Ubuntu casper / Debian live-boot): copy the omloader payload from the
 # initramfs (/omloader-inject, appended cpio) into the live root ${rootmnt}.
 PREREQ=""
 prereqs() { echo "$PREREQ"; }
@@ -21,6 +21,7 @@ if ! cp -a "$src/." "$dst/"; then
 	log "ERROR: copy $src -> $dst failed"
 	exit 0
 fi
-echo "mode=live" >"$dst/etc/omloader-injected"
-log "payload installed into $dst (mode=live)"
+case "$0" in *live-bottom*) distro=debian;; *) distro=ubuntu;; esac
+printf 'mode=live\ndistro=%s\n' "$distro" >"$dst/etc/omloader-injected"
+log "payload installed into $dst (mode=live distro=$distro)"
 exit 0

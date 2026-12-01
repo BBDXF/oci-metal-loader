@@ -9,11 +9,11 @@ import (
 
 func TestFiles(t *testing.T) {
 	fs := Files()
-	if len(fs) != 2 || fs[0].Path != "scripts/casper-bottom/zz-omloader" || fs[0].Mode != 0o755 {
+	if len(fs) != 4 || fs[0].Path != "scripts/casper-bottom/zz-omloader" || fs[0].Mode != 0o755 {
 		t.Fatalf("unexpected hook files: %+v", fs)
 	}
 	h := string(fs[0].Data)
-	for _, want := range []string{"prereqs", "/omloader-inject/root", "mode=live", "omloader-injected"} {
+	for _, want := range []string{"prereqs", "/omloader-inject/root", "mode=live", "distro=", "omloader-injected"} {
 		if !strings.Contains(h, want) {
 			t.Errorf("hook lacks %q", want)
 		}
@@ -34,6 +34,8 @@ func TestBuild(t *testing.T) {
 	}
 	for _, want := range []string{
 		"scripts/casper-bottom/zz-omloader",
+		"scripts/live-bottom/zz-omloader",
+		"scripts/live-bottom/ORDER",
 		"omloader-inject/root/usr/local/bin/omloader",
 		"omloader-inject/root/usr/local/lib/omloader/mounts.sh",
 		"omloader-inject/root/usr/local/lib/omloader/autoboot.sh",
