@@ -25,7 +25,7 @@ const (
 // holds it), so the script mounts the device again (same superblock) and remounts that read-only.
 // Store-file mode: the "snap" entry is the loop device of the store file (listed before "images"), so the store ext4
 // is remounted read-only first and the host partition afterwards; the host remount is refused while the loop
-// device still has the file open, but the final sync clears the exfat dirty flag anyway.
+// device still has the file open: for exFAT the script then clears the dirty flag itself (kernels >= 6.14 no longer do it on sync).
 const syncScript = `#!%s
 # omloader: flush + mark clean the loader partitions (OMLOADER ext4 / VTOYDATA) at shutdown.
 B=/.omloader/busybox; [ -s $B ] || B=   # the bind mount may already be gone (empty placeholder): then use the image's tools
@@ -37,7 +37,8 @@ while read -r name dev fs; do
   if ! $B grep -q " $d " /proc/mounts 2>/dev/null; then
     d=/run/omloader-sync-$name
     $B mkdir -p $d 2>/dev/null
-    [ "$fs" = ntfs ] && fs=ntfs3   # blkid says ntfs; the host is mounted by the in-kernel ntfs3 (same superblock is reused)
+    # blkid says ntfs; the host is mounted by the in-kernel driver: "ntfs3" (kernel <= 7.0) or "ntfs" (7.1+); same superblock is reused
+    if [ "$fs" = ntfs ]; then $B grep -qw ntfs3 /proc/filesystems && fs=ntfs3; fi
     if ! $B mount -t "$fs" "$dev" $d 2>/dev/null; then
       # e.g. blkid says "ntfs" but the host is mounted by the in-kernel ntfs3 / FUSE: use the mount that still exists
       d=$($B grep "^$dev " /proc/mounts | $B head -n 1 | $B cut -d' ' -f2); [ -n "$d" ] || { echo "omloader: $name ($dev $fs) not mounted any more, nothing to flush" > /dev/console 2>/dev/null; continue; }
@@ -48,7 +49,19 @@ while read -r name dev fs; do
   else
     # the store file is still open (loop): fsync it explicitly so the host fs commits the file's metadata (ntfs3 valid size / allocation)
     for f in $d/omloader/*.img; do [ -f "$f" ] && { $B fsync "$f" 2>/dev/null || $B sync -d "$f" 2>/dev/null || sync "$f" 2>/dev/null; }; done
-    $B sync; echo "omloader: $name flushed (remount read-only refused: busy, e.g. the OMLOADER store file on it is still attached)" > /dev/console 2>/dev/null; fi
+    $B sync
+    # kernels >= 6.14 clear the exFAT dirty flag only on remount-ro/umount (no longer on sync) and the loop device keeps the host
+    # busy: with everything flushed and the store ext4 read-only, clear VolumeFlags.VolumeDirty (boot sector byte 106 bit 1; excluded
+    # from the boot checksum) through the block device, which shares the page cache with the mounted fs.
+    D=
+    if [ "$fs" = exfat ]; then
+      set -- $($B dd if=$dev bs=1 skip=106 count=2 2>/dev/null | $B od -An -tu1)
+      if [ -n "$2" ] && [ $(($1 & 2)) -ne 0 ]; then
+        printf "\\$(printf %%03o $(($1 & 253)))\\$(printf %%03o $2)" | $B dd of=$dev bs=1 seek=106 conv=notrunc 2>/dev/null && $B sync && D=" + exfat dirty flag cleared"
+      fi
+    fi
+    echo "omloader: $name flushed$D (remount read-only refused: busy, e.g. the OMLOADER store file on it is still attached)" > /dev/console 2>/dev/null
+  fi
 done < /.omloader/devs
 $B sync
 # NTFS host via ntfs-3g (FUSE daemon, argv[0] "@ntfs-3g" so it survives the root switch): everything is flushed and the
