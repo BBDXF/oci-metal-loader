@@ -163,17 +163,25 @@ Partition 2 (optional, recommended): ext4, label OMLOADER   -> /mnt/snap in the 
 - Keep **mini** as the default base; use a Debian live ISO only when newer hardware needs a newer kernel/firmware *(untested)*. Details: [docs/ventoy.md](docs/ventoy.md).
 - One payload file; keep its version equal to the mini ISO (rebuild together: `make iso payload`). Verify downloads with `sha256sum`.
 
-**LXD images (VM and container): use an `OMLOADER` ext4 partition**
+**Snapshot storage: `store.img` or an `OMLOADER` partition**
+- `store.img` on the exFAT/NTFS data partition works for **both VM and container** guests. It suits a single Ventoy partition: no repartitioning.
+- For long-term use an **`OMLOADER` ext4 partition** is recommended for robustness and performance (journal, power loss, no exFAT preallocation, easier space management) — not for compatibility.
 - Create it by reserving space at the end of the stick when installing Ventoy (Ventoy2Disk "reserve space"), then `mkfs.ext4 -L OMLOADER /dev/sdX3`; or use a second disk. The loader finds it by label on any disk and mounts it at `/mnt/snap`.
-- It holds everything that *changes*: snapshot layers (COW / overlay upper), data volumes and the download cache. The exFAT data partition keeps what is *static*: ISOs, payload, `boot.yaml`, and the images' base files (`base.raw`/`base.squashfs`; these are never written).
-- Sizing (recommendation): base files on exFAT are stored fully (exFAT has no sparse files), so count each VM image at its full virtual size (several GiB; the loader grows the root to `vm_root_size`, default 20G, but only inside the sparse COW, not in the base file) and containers at their squashfs size (hundreds of MiB to ~1-2 GiB). The OMLOADER partition needs, per image, the expected change (written data in VM COW layers; overlay uppers for containers) per snapshot, plus 20-30 % headroom for the cache and data volumes. A VM root that fills its 20G virtual disk needs up to 20G of COW.
-- Example, 64 GB stick *(sizes are illustrative, untested)*: data partition ~28 GB (ISOs ~2 GB, payload < 100 MB, 3-4 images at 3-8 GB each), OMLOADER ext4 ~32 GB (snapshots, data, cache), ~4 GB unallocated reserve. 128 GB: ~48 GB data / ~76 GB OMLOADER.
-- Keep a few GiB free on both partitions; a full COW layer breaks the guest.
+- It holds everything that *changes*: snapshot layers (COW / overlay upper), data volumes and the download cache. The exFAT data partition keeps what is *static*: ISOs, payload, `boot.yaml`, and the images' base files (`base.raw`/`base.squashfs`; never written).
+- Sizing (recommendation): base files on exFAT are stored fully (exFAT has no sparse files), so count each VM image at its full virtual size (several GiB; the loader grows the root to `vm_root_size`, default 20G, but only inside the sparse COW, not in the base file) and containers at their squashfs size (hundreds of MiB to ~1-2 GiB). The OMLOADER partition needs, per image, the expected change (written data in VM COW layers; overlay uppers for containers) per snapshot, plus 20-30 % headroom for cache and data volumes. A VM root that fills its 20G virtual disk needs up to 20G of COW. With `store.img` the same space comes out of the exFAT partition, and a preallocated store takes its full size immediately.
+- Example, 64 GB stick *(sizes illustrative, untested)*: data partition ~28 GB (ISOs ~2 GB, payload < 100 MB, 3-4 images at 3-8 GB each), OMLOADER ext4 ~32 GB, ~4 GB unallocated reserve. 128 GB: ~48 GB data / ~76 GB OMLOADER. Keep a few GiB free; a full COW layer breaks the guest.
 
-**`store.img` (store file on NTFS/exFAT): only for VMs**
-- The loader maps the file for VM guests (FIEMAP, falling back to FIBMAP because exFAT on kernel 6.12 has no FIEMAP) and attaches it with dm-linear, so the guest kernel needs no `exfat`/`ntfs3`/`loop` module *for the store*. It must stay preallocated and unmoved.
-- Host disks inside a VM guest (`host_disks`) still need the guest's own fs module, and only recent kernels ship exfat in the base modules (e.g. Ubuntu 26.10 yes; Ubuntu 24.04 cloud 6.8 needs `sudo apt install linux-modules-extra-$(uname -r)`; the loader prints a warning).
-- LXD **containers** run on the loader's base kernel, which cannot be replaced per image, so they cannot add missing modules the way a VM can. For containers use a Linux partition (OMLOADER ext4) too; a store file is not recommended there. (exFAT/NTFS also have no journal, so a power cut is harder on them than on a native ext4 partition.)
+**Kernel requirements: who needs which module**
+- The base kernel (mini = Debian 13, and Debian live 13; both 6.12) provides `exfat`, `ntfs3` (or ntfs-3g), `dm` and `loop`. **Container guests run on the base kernel** and cannot add modules themselves, so they rely entirely on it; with the shipped bases they handle `store.img` and Windows (exFAT/NTFS) host partitions fine (`store.img`: verified by `make e2e-store`).
+- **VM guests** use their own kernel: `store.img` is mapped via FIEMAP, falling back to FIBMAP (exFAT on 6.12 has no FIEMAP), + dm-linear, so it does not depend on the guest kernel. Reading Windows partitions (`host_disks`) inside a VM does depend on it: newer kernels ship exfat in the base modules; older/cloud kernels may not. omloader prints which module is missing before booting the VM. Upstream: exfat is in mainline since 5.7, ntfs3 since 5.15, but whether a distro packages them in the base modules varies.
+
+| Scenario | Kernel used | Status |
+|---|---|---|
+| Container + `store.img` / Windows partitions | base (6.12) | works (store.img verified by e2e-store) |
+| VM + `store.img` | not needed (FIEMAP/FIBMAP + dm-linear) | works, independent of the guest kernel |
+| VM + Windows partitions, Ubuntu 26.10 (kernel 7.x) | guest | exfat present, verified |
+| VM + Windows partitions, Ubuntu 24.04 cloud (6.8) | guest | exfat missing: `sudo apt install linux-modules-extra-$(uname -r)` (ntfs-3g for NTFS), verified |
+| VM, other distros | guest | untested |
 
 **Other**
 - NTFS read-write needs Windows Fast Startup turned off.

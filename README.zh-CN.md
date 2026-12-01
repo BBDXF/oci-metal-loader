@@ -163,17 +163,25 @@ Docker/OCI 镜像（`pull docker:`、`import oci-*`、`type: oci`）是**实验�
 - 默认使用 **mini**；仅当新硬件需要更新的内核/固件时才用 Debian live ISO *（未测试）*。详见 [docs/ventoy.md](docs/ventoy.md)。
 - payload 只有一个文件，版本须与 mini ISO 一致（一起重建：`make iso payload`）。下载后用 `sha256sum` 校验。
 
-**LXD 镜像（VM 与容器）：推荐使用 `OMLOADER` ext4 分区**
+**快照存储：`store.img` 或 `OMLOADER` 分区**
+- exFAT/NTFS 数据分区上的 `store.img` 对 **VM 和容器**客户机都可用，适合只有一个 Ventoy 分区、不想重新分区的情况。
+- 长期使用推荐 **`OMLOADER` ext4 分区**，理由是健壮性与性能（日志、断电、无需 exFAT 预分配、空间更易管理），而不是兼容性。
 - 创建方法：安装 Ventoy 时用 Ventoy2Disk 的“预留空间”在盘尾留出空间，再 `mkfs.ext4 -L OMLOADER /dev/sdX3`；也可用第二块磁盘。加载器按标签在任意磁盘上找到它并挂载到 `/mnt/snap`。
-- 它存放所有**会变化**的内容：快照层（COW / overlay upper）、数据卷、下载缓存。exFAT 数据分区只放**静态**内容：ISO、payload、`boot.yaml`，以及镜像的基础文件（`base.raw`/`base.squashfs`，从不写入）。
-- 容量估算（建议）：exFAT 没有稀疏文件，基础文件按完整大小占用，VM 镜像按完整虚拟大小计（数 GiB；加载器会把根扩到 `vm_root_size`，默认 20G，但只发生在稀疏的 COW 中，不会增大基础文件），容器按 squashfs 大小计（数百 MiB 到约 1-2 GiB）。OMLOADER 分区按每个镜像每个快照预计的改动量（VM 的 COW 写入量；容器的 overlay upper）再加 20-30% 余量（缓存与数据卷）。VM 根盘写满 20G 虚拟盘时 COW 最多需要 20G。
-- 示例，64 GB U 盘 *（数字仅为示意，未测试）*：数据分区约 28 GB（ISO 约 2 GB，payload < 100 MB，3-4 个镜像每个 3-8 GB），OMLOADER ext4 约 32 GB（快照、数据、缓存），约 4 GB 保留。128 GB：约 48 GB 数据 / 约 76 GB OMLOADER。
-- 两个分区都留几 GiB 空闲；COW 层写满会导致客户机故障。
+- 它存放所有**会变化**的内容：快照层（COW / overlay upper）、数据卷、下载缓存。exFAT 数据分区只放**静态**内容：ISO、payload、`boot.yaml`，以及镜像基础文件（`base.raw`/`base.squashfs`，从不写入）。
+- 容量估算（建议）：exFAT 没有稀疏文件，基础文件按完整大小占用，VM 镜像按完整虚拟大小计（数 GiB；加载器会把根扩到 `vm_root_size`，默认 20G，但只发生在稀疏的 COW 中，不会增大基础文件），容器按 squashfs 大小计（数百 MiB 到约 1-2 GiB）。OMLOADER 分区按每个镜像每个快照预计的改动量（VM 的 COW 写入量；容器的 overlay upper）再加 20-30% 余量（缓存与数据卷）。VM 根盘写满 20G 虚拟盘时 COW 最多需要 20G。使用 `store.img` 时同样的空间来自 exFAT 分区，且预分配的 store 会立即占满全部大小。
+- 示例，64 GB U 盘 *（数字仅为示意，未测试）*：数据分区约 28 GB（ISO 约 2 GB，payload < 100 MB，3-4 个镜像每个 3-8 GB），OMLOADER ext4 约 32 GB，约 4 GB 保留。128 GB：约 48 GB 数据 / 约 76 GB OMLOADER。留几 GiB 空闲；COW 层写满会导致客户机故障。
 
-**`store.img`（NTFS/exFAT 上的 store 文件）：只建议 VM 使用**
-- 加载器为 VM 客户机映射该文件（FIEMAP，exFAT 在 6.12 内核无 FIEMAP 时回退 FIBMAP）并用 dm-linear 挂接，因此**仅就 store 而言**客户机内核不需要 `exfat`/`ntfs3`/`loop` 模块。文件须预分配且不能移动。
-- VM 客户机里访问主机磁盘（`host_disks`）仍需要客户机自己的文件系统模块，而只有较新的内核才在基础模块中自带 exfat（如 Ubuntu 26.10 有；Ubuntu 24.04 云内核 6.8 需 `sudo apt install linux-modules-extra-$(uname -r)`，加载器会打印警告）。
-- LXD **容器**运行在加载器的基础内核上，无法按镜像更换内核，也就不能像 VM 那样自行补装模块。容器同样请使用 Linux 分区（OMLOADER ext4），不建议用 store 文件。（exFAT/NTFS 也没有日志，断电时比原生 ext4 分区更脆弱。）
+**内核要求：谁需要哪些模块**
+- 基础内核（mini = Debian 13，以及 Debian live 13；均为 6.12）提供 `exfat`、`ntfs3`（或 ntfs-3g）、`dm`、`loop`。**容器客户机运行在基础内核上**，自己无法添加模块，完全依赖基础内核；使用自带的基础系统时，容器可正常使用 `store.img` 和 Windows（exFAT/NTFS）主机分区（`store.img` 已由 `make e2e-store` 验证）。
+- **VM 客户机**使用自己的内核：`store.img` 通过 FIEMAP（exFAT 在 6.12 无 FIEMAP 时回退 FIBMAP）+ dm-linear 映射，与客户机内核无关。但在 VM 内访问 Windows 分区（`host_disks`）取决于客户机内核：较新的内核在基础模块里自带 exfat，旧内核/云内核可能没有。omloader 会在启动 VM 前打印缺少哪个模块。上游：exfat 自 5.7、ntfs3 自 5.15 进入主线，但发行版是否把它们放进基础模块各不相同。
+
+| 场景 | 使用的内核 | 状态 |
+|---|---|---|
+| 容器 + `store.img` / Windows 分区 | 基础内核（6.12） | 可用（store.img 已由 e2e-store 验证） |
+| VM + `store.img` | 不需要（FIEMAP/FIBMAP + dm-linear） | 可用，与客户机内核无关 |
+| VM + Windows 分区，Ubuntu 26.10（内核 7.x） | 客户机 | 自带 exfat，已验证 |
+| VM + Windows 分区，Ubuntu 24.04 云内核（6.8） | 客户机 | 缺 exfat：`sudo apt install linux-modules-extra-$(uname -r)`（NTFS 用 ntfs-3g），已验证 |
+| VM，其他发行版 | 客户机 | 未测试 |
 
 **其他**
 - NTFS 读写需关闭 Windows 快速启动。
