@@ -48,6 +48,22 @@ boot:
 Without `omloader.image=` on the kernel command line `autoboot.sh` reads this file (`omloader config get boot.default_image` etc.), prints the countdown, then runs
 `omloader boot` as if `omloader.image=` had been given. A kernel `omloader.image=` always wins. `omloader config get [-c FILE] KEY` prints any resolved config value (lists one per line).
 
+## F6 menu: mini / live (dual-layer boot, Ubuntu prototype)
+Copy `build/config-pkg/ventoy/ventoy_grub.cfg` to `<data>/ventoy/ventoy_grub.cfg`. It only opens on **F6**; the Ventoy main menu is unchanged.
+```text
+<data>/ventoy/ventoy_grub.cfg
+<data>/omloader/omloader-mini.iso          # entry 0 (default, timeout 8 s: edit "set timeout")
+<data>/omloader/lives/*.iso                # one entry per ISO found at menu time
+<data>/omloader/inject/omloader-init.cpio  # make inject-cpio -> out/omloader-init.cpio (uncompressed newc)
+```
+- **mini** (`boot.mode: mini`): `vt_ext_select_img_path` + `iso_common_menuentry`, i.e. exactly Ventoy's normal boot of the ISO (Ventoy ≥ 1.0.41).
+- **live** (`boot.mode: live`): the ISO is loop-mounted in GRUB, `/casper/vmlinuz` + `/casper/initrd` (else `/live/vmlinuz` + `/live/initrd.img`) are loaded with
+  `boot=casper findiso=<path> console=tty0 console=ttyS0,115200`, and the inject cpio is appended as a second initrd. Its casper hook
+  `scripts/casper-bottom/zz-omloader` copies omloader, `mounts.sh`, `autoboot.sh`, the systemd units and autologin into the live root and writes
+  `/etc/omloader-injected` (`mode=live`). **Only Ubuntu (casper) live ISOs are supported**; other distributions are not.
+- Errors (missing ISO/cpio, no kernel, load failure) print the path and a fix, wait for Enter and return to the menu; there is no silent fallback.
+- The last entry (`VTOY_RET`, or Esc) returns to the Ventoy main menu.
+
 ## Findings (Ventoy 1.1.17, OVMF)
 - **Normal mode: works.** Ventoy loads the ISO's EFI bootloader (our standalone GRUB), which loads kernel+initrd from the virtual CD. The kernel sees only the real disk; stage 1 iso-scan finds the ISO file.
 - **GRUB2 mode: works.** Ventoy's GRUB loop-mounts the ISO and runs our `/boot/grub/grub.cfg`; same iso-scan.
