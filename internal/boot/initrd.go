@@ -226,7 +226,11 @@ func missingStoreModules(r Runner, root, kver string, st []StorageRef) []string 
 func extentsHint(st []StorageRef) string {
 	for _, s := range st {
 		if s.Loop != nil && len(s.Extents) == 0 && s.ExtentsErr != "" {
-			return "; FIEMAP mapping unavailable: " + s.ExtentsErr + " (recreate the store file so it is fully written, e.g. OMLOADER_ALLOC=zero)"
+			h := "; FIEMAP/FIBMAP mapping unavailable: " + s.ExtentsErr
+			if strings.Contains(s.ExtentsErr, "unwritten") || strings.Contains(s.ExtentsErr, "sparse") || strings.Contains(s.ExtentsErr, "hole") {
+				h += " (recreate the store file so it is fully written, e.g. OMLOADER_ALLOC=zero)"
+			}
+			return h
 		}
 	}
 	return ""

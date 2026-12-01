@@ -2,6 +2,7 @@ package boot
 
 import (
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"os"
 	"syscall"
@@ -31,6 +32,18 @@ const (
 
 // FileExtents queries FS_IOC_FIEMAP for path (with sync flag) and returns its extents plus the file size.
 func FileExtents(path string) ([]Extent, int64, error) {
+	ex, size, err := fiemapExtents(path)
+	if err != nil && (errors.Is(err, syscall.EOPNOTSUPP) || errors.Is(err, syscall.ENOTTY) || errors.Is(err, syscall.EINVAL)) {
+		if ex2, size2, err2 := fibmapExtents(path); err2 == nil {
+			return ex2, size2, nil
+		} else {
+			return nil, 0, fmt.Errorf("%v; FIBMAP fallback: %v", err, err2)
+		}
+	}
+	return ex, size, err
+}
+
+func fiemapExtents(path string) ([]Extent, int64, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, 0, err
@@ -51,7 +64,7 @@ func FileExtents(path string) ([]Extent, int64, error) {
 		binary.LittleEndian.PutUint32(buf[24:], cnt)
 		const FS_IOC_FIEMAP = 0xC020660B
 		if _, _, e := syscall.Syscall(syscall.SYS_IOCTL, f.Fd(), FS_IOC_FIEMAP, uintptr(unsafe.Pointer(&buf[0]))); e != 0 {
-			return nil, 0, fmt.Errorf("FIEMAP %s: %v", path, e)
+			return nil, 0, fmt.Errorf("FIEMAP %s: %w", path, e)
 		}
 		n := int(binary.LittleEndian.Uint32(buf[20:]))
 		if n == 0 {
@@ -120,4 +133,93 @@ func LinearTable(ex []Extent, dev string) string {
 		s += fmt.Sprintf("%d %d linear %s %d\n", e.Logical/512, e.Length/512, dev, e.Physical/512)
 	}
 	return s
+}
+
+// fibmapExtents maps path with FIBMAP (needs CAP_SYS_RAWIO); block*blocksize is the byte offset on the fs device.
+func fibmapExtents(path string) ([]Extent, int64, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		return nil, 0, err
+	}
+	var bs int32
+	if _, _, e := syscall.Syscall(syscall.SYS_IOCTL, f.Fd(), 2, uintptr(unsafe.Pointer(&bs))); e != 0 { // FIGETBSZ
+		return nil, 0, fmt.Errorf("FIGETBSZ %s: %w", path, e)
+	}
+	if bs <= 0 {
+		return nil, 0, fmt.Errorf("FIGETBSZ %s: bad block size %d", path, bs)
+	}
+	bmap := func(i uint64) (uint64, error) {
+		v := uint32(i) // FIBMAP: in/out int (32 bit)
+		if i > 0xFFFFFFFF {
+			return 0, fmt.Errorf("block %d too large for FIBMAP", i)
+		}
+		if _, _, e := syscall.Syscall(syscall.SYS_IOCTL, f.Fd(), 1, uintptr(unsafe.Pointer(&v))); e != 0 {
+			return 0, fmt.Errorf("FIBMAP %s block %d: %w", path, i, e)
+		}
+		return uint64(v), nil
+	}
+	nb := (uint64(st.Size()) + uint64(bs) - 1) / uint64(bs)
+	ex, err := bmapExtents(nb, uint64(bs), bmap, MaxStoreExtents+1)
+	if err != nil {
+		return nil, 0, err
+	}
+	return ex, st.Size(), nil
+}
+
+// bmapExtents builds extents from a per-block map function using galloping + binary search for run ends
+// (O(log n) calls per contiguous run). A 0 result is a hole and an error. Runs longer than the file are clipped.
+func bmapExtents(nb, bs uint64, bmap func(uint64) (uint64, error), maxRuns int) ([]Extent, error) {
+	var out []Extent
+	for i := uint64(0); i < nb; {
+		p0, err := bmap(i)
+		if err != nil {
+			return nil, err
+		}
+		if p0 == 0 {
+			return nil, fmt.Errorf("store file has a hole at block %d (not fully allocated)", i)
+		}
+		ok := func(l uint64) (bool, error) { // is block i+l-1 at p0+l-1 ?
+			p, err := bmap(i + l - 1)
+			return p == p0+l-1 && p != 0, err
+		}
+		good, bad := uint64(1), uint64(0)
+		for i+good < nb {
+			l := good * 2
+			if l > nb-i {
+				l = nb - i
+			}
+			m, err := ok(l)
+			if err != nil {
+				return nil, err
+			}
+			if !m {
+				bad = l
+				break
+			}
+			good = l
+		}
+		for bad != 0 && bad-good > 1 {
+			mid := good + (bad-good)/2
+			m, err := ok(mid)
+			if err != nil {
+				return nil, err
+			}
+			if m {
+				good = mid
+			} else {
+				bad = mid
+			}
+		}
+		out = append(out, Extent{Logical: i * bs, Physical: p0 * bs, Length: good * bs})
+		if len(out) > maxRuns {
+			return nil, fmt.Errorf("store file has more than %d extents: too fragmented", maxRuns)
+		}
+		i += good
+	}
+	return out, nil
 }
