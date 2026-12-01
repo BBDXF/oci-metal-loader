@@ -87,7 +87,7 @@ decide_ui() {
 find_label() { blkid -L "$1" 2>/dev/null; }
 # clean shutdown of the loader's own partitions: flush, then remount read-only (marks the ext4 journal clean
 # / clears the exfat dirty flag), then power off. systemd's normal poweroff does this by itself; these paths bypass it.
-sync_ro() { sync; /usr/local/lib/omloader/mounts.sh stop >/dev/null 2>&1; for m in /mnt/snap /mnt/images; do mountpoint -q $m && mount -o remount,ro $m 2>/dev/null; done; sync; }
+sync_ro() { sync; /usr/local/lib/omloader/mounts.sh stop >/dev/null 2>&1; for m in /mnt/snap /mnt/images; do mountpoint -q $m && mount -i -o remount,ro $m 2>/dev/null; done; sync; }
 poweroff_now() { sync_ro; echo o > /proc/sysrq-trigger; sleep 5; }
 mkdir -p /run/omloader
 if [ "${1:-}" = --poweroff ]; then echo 1 > /proc/sys/kernel/sysrq; sync_ro; echo o > /proc/sysrq-trigger; sleep 5; exit 0; fi   # used by the TUI auto-boot (poweroff_on_fail=1)

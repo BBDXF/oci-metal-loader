@@ -409,6 +409,9 @@ func mountFS(r Runner, fs string, args []string, dev, mnt string) error {
 	var first error
 	for _, d := range ntfsDrivers {
 		a := append([]string{"-t", d}, args...)
+		if d == "ntfs" {
+			a = append([]string{"-i"}, a...) // -i: no mount.ntfs helper (= ntfs-3g on Debian): the in-kernel driver
+		}
 		_, err := r.Run("mount", append(a, dev, mnt)...)
 		if err == nil {
 			return nil

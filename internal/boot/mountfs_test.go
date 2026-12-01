@@ -13,8 +13,10 @@ type mountFail struct {
 
 func (m *mountFail) Run(name string, args ...string) (string, error) {
 	m.got = append(m.got, name+" "+strings.Join(args, " "))
-	if name == "mount" && len(args) > 1 && args[0] == "-t" && m.fail[args[1]] {
-		return "", fmt.Errorf("unknown filesystem type '%s'", args[1])
+	for i, a := range args {
+		if name == "mount" && a == "-t" && i+1 < len(args) && m.fail[args[i+1]] {
+			return "", fmt.Errorf("unknown filesystem type '%s'", args[i+1])
+		}
 	}
 	return "", nil
 }
@@ -24,7 +26,7 @@ func TestMountFSNTFSFallback(t *testing.T) {
 	if err := mountFS(m, "ntfs3", []string{"-o", "rw"}, "/dev/x", "/m"); err != nil {
 		t.Fatal(err)
 	}
-	if len(m.got) != 2 || m.got[1] != "mount -t ntfs -o rw /dev/x /m" {
+	if len(m.got) != 2 || m.got[1] != "mount -i -t ntfs -o rw /dev/x /m" {
 		t.Fatalf("%v", m.got)
 	}
 	m = &mountFail{fail: map[string]bool{"ntfs3": true, "ntfs": true}}
