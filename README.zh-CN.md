@@ -163,6 +163,33 @@ Docker/OCI 镜像（`pull docker:`、`import oci-*`、`type: oci`）是**实验�
 - 默认使用 **mini**；仅当新硬件需要更新的内核/固件时才用 Debian live ISO *（未测试）*。详见 [docs/ventoy.md](docs/ventoy.md)。
 - payload 只有一个文件，版本须与 mini ISO 一致（一起重建：`make iso payload`）。下载后用 `sha256sum` 校验。
 
+**底座选择：omloader-mini.iso 还是 Debian live ISO**
+
+发布包只含 `omloader-mini.iso`（+ config zip + payload）；Debian live ISO 需自行下载。机制见 [docs/ventoy.md](docs/ventoy.md)。
+
+| | omloader-mini.iso（默认） | Debian live 13 ISO（自行下载） |
+|---|---|---|
+| 大小 / 启动 | 约 290 MB，启动快、占内存少 | 更大，启动较慢，占内存多 |
+| 测试 | 自有底座，有 e2e 覆盖 | 仅手工测试（已测：`debian-live-13.8.0-amd64-xfce.iso`） |
+| 启动入口 | Ventoy 主菜单或 F6 | 仅 F6 菜单 |
+| payload | 经 GRUB（F6），或由 stage 1 从数据分区读取 | 仅经 GRUB（F6） |
+| 工具 | 自带 kexec、qemu-img、kpartx、sgdisk | payload 在缺失时补上 |
+| 内核 | Debian 13，6.12 | Debian 13，6.12（仅当 Debian 提供更新内核时才更新） |
+| 固件 | 仅精选集合：firmware-linux-free、amd/intel 显卡、bnx2/bnx2x、misc-nonfree、realtek（无 iwlwifi/atheros/brcm 无线） | Debian live 自带固件集 |
+| NTFS 数据分区 | 内核 ntfs3（ntfs-3g 回退） | 启动早期用 ntfs-3g（store 映射未测试） |
+
+*mini 缺固件：*把文件放进 `<数据分区>/omloader/firmware/`（路径同 `/lib/firmware`）。启动时它会只读叠加到 `/lib/firmware`，并对日志里出现 `Direct firmware load ... failed` 的驱动重载一次。GPU 驱动（amdgpu、i915、nouveau、xe、radeon）不会被重载，其固件必须在 ISO 里，放在此目录无效。
+
+*何时改用 Debian live ISO：*mini 中硬件未识别（网卡、无线、显卡、存储控制器；`dmesg | grep -i firmware` 显示加载失败）且 `omloader/firmware/` 无效；需要更新的内核；或排障时要与原版 Debian 对比 *（真实硬件未测试）*。
+
+*步骤：*
+1. 从 <https://www.debian.org/CD/live/> 下载官方 amd64 Debian 13 "trixie" live ISO，并用 `SHA256SUMS` 校验。xfce 以外的版本预期可用但未测试。
+2. 复制到 `<数据分区>/omloader/lives/`（任意 `*.iso` 文件名，不含空格）。确认已安装 `ventoy/ventoy_grub.cfg`，且存在 `omloader/inject/omloader-payload.cpio.gz`（缺失时菜单会打印路径与修复提示并等待）。
+3. 启动后在 Ventoy 中按 **F6**（不操作则启动默认的 mini），选择 `omloader live: <路径>`。它启动到控制台（不启动桌面），omloader TUI 在 tty1/串口。
+4. `boot.yaml` 里的 `boot.mode`（`mini`|`live`，没有 `auto`）只做校验并作为配置记录；实际使用哪个底座由 F6 菜单里选的条目决定。
+
+*限制：*仅支持 Debian（Ubuntu casper 不支持：其 initrd 缺 exfat）；仅 F6 菜单，不出现在 Ventoy 主列表。
+
 **快照存储：`store.img` 或 `OMLOADER` 分区**
 - exFAT/NTFS 数据分区上的 `store.img` 对 **VM 和容器**客户机都可用，适合只有一个 Ventoy 分区、不想重新分区的情况。
 - 长期使用推荐 **`OMLOADER` ext4 分区**，理由是健壮性与性能（日志、断电、无需 exFAT 预分配、空间更易管理），而不是兼容性。

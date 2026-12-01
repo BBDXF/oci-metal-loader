@@ -163,6 +163,33 @@ Partition 2 (optional, recommended): ext4, label OMLOADER   -> /mnt/snap in the 
 - Keep **mini** as the default base; use a Debian live ISO only when newer hardware needs a newer kernel/firmware *(untested)*. Details: [docs/ventoy.md](docs/ventoy.md).
 - One payload file; keep its version equal to the mini ISO (rebuild together: `make iso payload`). Verify downloads with `sha256sum`.
 
+**Base: omloader-mini.iso vs. a Debian live ISO**
+
+Releases ship only `omloader-mini.iso` (+ config zip + payload); a Debian live ISO is downloaded by you. Mechanics: [docs/ventoy.md](docs/ventoy.md).
+
+| | omloader-mini.iso (default) | Debian live 13 ISO (your download) |
+|---|---|---|
+| Size / boot | ~290 MB, fast, low RAM | larger, slower boot, more RAM |
+| Testing | our own base, covered by the e2e suites | manual only (tested: `debian-live-13.8.0-amd64-xfce.iso`) |
+| Start from | Ventoy main menu or F6 | F6 menu only |
+| Payload | GRUB (F6) or read by stage 1 from the data partition | GRUB (F6) only |
+| Tools | ships kexec, qemu-img, kpartx, sgdisk | payload adds them where missing |
+| Kernel | Debian 13, 6.12 | Debian 13, 6.12 (a newer one only if Debian ships it) |
+| Firmware | selected set only: firmware-linux-free, amd/intel graphics, bnx2/bnx2x, misc-nonfree, realtek (no iwlwifi/atheros/brcm Wi-Fi) | Debian live's own firmware set |
+| NTFS data partition | in-kernel ntfs3 (ntfs-3g fallback) | ntfs-3g early in boot (store mapping untested) |
+
+*Missing firmware in mini:* put the files into `<data>/omloader/firmware/` (same paths as `/lib/firmware`). At boot they are overlaid read-only on `/lib/firmware` and drivers that logged `Direct firmware load ... failed` are reloaded once. GPU drivers (amdgpu, i915, nouveau, xe, radeon) are never reloaded, so their firmware must be in the ISO, not in this folder.
+
+*When to use a Debian live ISO:* hardware is not detected in mini (NIC, Wi-Fi, GPU, storage controller; `dmesg | grep -i firmware` shows failed loads) and `omloader/firmware/` did not help; you need a newer kernel; or you want to compare against stock Debian when troubleshooting *(real hardware untested)*.
+
+*How:*
+1. Download an official amd64 Debian 13 "trixie" live ISO from <https://www.debian.org/CD/live/> and verify it against `SHA256SUMS`. Other flavours than xfce are expected to work but untested.
+2. Copy it to `<data>/omloader/lives/` (any `*.iso` name, no spaces). Make sure `ventoy/ventoy_grub.cfg` is installed and `omloader/inject/omloader-payload.cpio.gz` exists (without it the menu prints the path and a fix and waits).
+3. Boot, press **F6** in Ventoy (waiting boots mini, the default), pick `omloader live: <path>`. It boots to the console (desktop not started); the omloader TUI is on tty1/serial.
+4. `boot.mode` in `boot.yaml` (`mini`|`live`, no `auto`) is only validated and recorded as configuration; the F6 menu entry you pick decides the base.
+
+*Limits:* Debian only (Ubuntu casper is unsupported: its initrd lacks exfat); F6 only, not in the Ventoy main list.
+
 **Snapshot storage: `store.img` or an `OMLOADER` partition**
 - `store.img` on the exFAT/NTFS data partition works for **both VM and container** guests. It suits a single Ventoy partition: no repartitioning.
 - For long-term use an **`OMLOADER` ext4 partition** is recommended for robustness and performance (journal, power loss, no exFAT preallocation, easier space management) — not for compatibility.
