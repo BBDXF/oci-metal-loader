@@ -24,8 +24,8 @@ const (
 // systemd-shutdown may already have detached the bind mounts; the superblock lives on (the overlay
 // holds it), so the script mounts the device again (same superblock) and remounts that read-only.
 // Store-file mode: the "snap" entry is the loop device of the store file (listed before "images"), so the store ext4
-// is remounted read-only first and the host partition afterwards; the host remount is refused while the loop
-// device still has the file open: for exFAT the script then clears the dirty flag itself (kernels >= 6.14 no longer do it on sync).
+// is remounted read-only first and the host partition afterwards; the store entry is then unmounted and its loop detached,
+// so the host remount-ro succeeds (the kernel clears the exFAT dirty flag itself); writing the flag directly is only the last resort after that failed.
 const syncScript = `#!%s
 # omloader: flush + mark clean the loader partitions (OMLOADER ext4 / VTOYDATA) at shutdown.
 B=/.omloader/busybox; [ -s $B ] || B=   # the bind mount may already be gone (empty placeholder): then use the image's tools
@@ -45,22 +45,36 @@ while read -r name dev fs; do
     fi
   fi
   $B sync
+  LO() { $B losetup "$@" 2>/dev/null || losetup "$@" 2>/dev/null; }
+  case "$dev" in
+  /dev/loop*)
+    # store-file entry: remount its ext4 read-only, then release the loop (umount, then detach) so that the host fs
+    # no longer has the store file open for writing and can be remounted read-only below.
+    if $B mount -o remount,ro $d 2>/dev/null; then echo "omloader: $name flushed and remounted read-only" > /dev/console 2>/dev/null; fi
+    $B umount $d 2>/dev/null; LO -d "$dev"
+    continue;;
+  esac
   if $B mount -o remount,ro $d 2>/dev/null; then echo "omloader: $name flushed and remounted read-only" > /dev/console 2>/dev/null
   else
-    # the store file is still open (loop): fsync it explicitly so the host fs commits the file's metadata (ntfs3 valid size / allocation)
+    # still busy: detach the loop devices backed by store files on this fs (never the ISO loop: it is not backed by $d/omloader/*.img)
+    for f in $d/omloader/*.img; do [ -f "$f" ] && for l in $(LO -j "$f" -O NAME --noheadings); do LO -d "$l"; done; done
+    $B sync
+    if $B mount -o remount,ro $d 2>/dev/null; then echo "omloader: $name flushed and remounted read-only (store loop detached)" > /dev/console 2>/dev/null
+    else
     for f in $d/omloader/*.img; do [ -f "$f" ] && { $B fsync "$f" 2>/dev/null || $B sync -d "$f" 2>/dev/null || sync "$f" 2>/dev/null; }; done
     $B sync
-    # kernels >= 6.14 clear the exFAT dirty flag only on remount-ro/umount (no longer on sync) and the loop device keeps the host
-    # busy: with everything flushed and the store ext4 read-only, clear VolumeFlags.VolumeDirty (boot sector byte 106 bit 1; excluded
-    # from the boot checksum) through the block device, which shares the page cache with the mounted fs.
+    # LAST RESORT, only after remount-ro failed again: kernels >= 6.14 clear the exFAT dirty flag only on remount-ro/umount.
+    # Clear VolumeFlags.VolumeDirty (boot sector byte 106 bit 1; excluded from the boot checksum) via the block device.
     D=
     if [ "$fs" = exfat ]; then
+      echo "omloader: $name: remount read-only still refused, LAST RESORT: clearing the exFAT dirty flag directly" > /dev/console 2>/dev/null
       set -- $($B dd if=$dev bs=1 skip=106 count=2 2>/dev/null | $B od -An -tu1)
       if [ -n "$2" ] && [ $(($1 & 2)) -ne 0 ]; then
         printf "\\$(printf %%03o $(($1 & 253)))\\$(printf %%03o $2)" | $B dd of=$dev bs=1 seek=106 conv=notrunc 2>/dev/null && $B sync && D=" + exfat dirty flag cleared"
       fi
     fi
-    echo "omloader: $name flushed$D (remount read-only refused: busy, e.g. the OMLOADER store file on it is still attached)" > /dev/console 2>/dev/null
+    echo "omloader: $name flushed$D (remount read-only refused: busy)" > /dev/console 2>/dev/null
+    fi
   fi
 done < /.omloader/devs
 $B sync
