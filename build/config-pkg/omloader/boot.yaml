@@ -9,9 +9,6 @@
 #   default_snapshot: current     # current | base | a snapshot label (label/base = throwaway boot)
 #   timeout: 10                   # seconds; any key cancels (the TUI shows the countdown, minimum 5 s)
 #   ui: tui                       # tui | shell (what the console shows when nothing boots)
-#   mode: mini                    # mini = this omloader ISO (default); live = a Debian live under
-#                                 # omloader/lives/ booted with omloader/inject/omloader-payload.cpio.gz. No "auto":
-#                                 # Ventoy's F6 menu (ventoy/ventoy_grub.cfg) scans the lives, config never guesses.
 
 # --- first-boot init dialog defaults (each image is confirmed once; the image's own settings are prefilled first) ---
 guest:

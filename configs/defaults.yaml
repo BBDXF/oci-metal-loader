@@ -29,7 +29,6 @@ verify:
 boot:
   timeout: 10
   default_snapshot: current
-  mode: mini           # mini (the omloader ISO) | live (Debian live under omloader/lives/ booted with inject/omloader-payload.cpio.gz); no auto
   kernel_cmdline_extra: ""
   vm_fix_esp_fstab: true   # lxd-vm: make the guest's /boot/efi mount nofail (the ESP is not mapped with udev links; avoids a 90 s emergency-mode timeout)
   remember_last: true   # TUI records the last booted image/snapshot (<data>/omloader/last-boot); default_image: last boots it

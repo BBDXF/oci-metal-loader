@@ -132,7 +132,6 @@ func (r *Resolved) Validate() ErrorList {
 	}
 	enum("verify.base_checksum", c.Verify.BaseChecksum, "sha256", "skip")
 	enum("boot.ui", c.Boot.UI, "tui", "shell")
-	enum("boot.mode", c.Boot.Mode, "mini", "live")
 	if c.Boot.Timeout < 0 {
 		add("boot.timeout", "must be >= 0")
 	}

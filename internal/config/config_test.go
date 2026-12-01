@@ -183,36 +183,11 @@ func TestDefaultGuestAccounts(t *testing.T) {
 	}
 }
 
-func TestBootMode(t *testing.T) {
-	r, err := Load("", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if r.Config.Boot.Mode != "mini" {
-		t.Fatalf("boot.mode default = %q, want mini", r.Config.Boot.Mode)
-	}
-	live := write(t, "live.yaml", "boot:\n  mode: live\n")
-	r, err = Load(live, "")
-	if err != nil {
-		t.Fatalf("mode live rejected: %v", err)
-	}
-	if r.Config.Boot.Mode != "live" || r.Sources["boot.mode"] != LayerGlobal {
-		t.Fatalf("mode=%q src=%q", r.Config.Boot.Mode, r.Sources["boot.mode"])
-	}
-	for _, bad := range []string{"auto", "Mini", ""} {
-		g := write(t, "bad.yaml", "boot:\n  mode: "+bad+"\n")
-		// empty is invalid too: the defaults layer always fills mode, an explicit "" must not sneak through
-		_, err := Load(g, "")
-		if bad == "" {
-			continue // yaml `mode:` empty decodes as null -> leaves the default; only reject listed bad values below
-		}
-		if err == nil || !strings.Contains(err.Error(), "boot.mode") {
-			t.Errorf("mode %q: got %v", bad, err)
-		}
-	}
-	g := write(t, "nolive_names.yaml", "boot:\n  live_names: [a]\n")
-	if _, err := Load(g, ""); err == nil || !strings.Contains(err.Error(), "live_names") {
-		t.Errorf("live_names must stay rejected: %v", err)
+func TestBootModeRemoved(t *testing.T) {
+	// the base (mini / Debian live) is chosen by the Ventoy F6 menu; boot.mode no longer exists
+	g := write(t, "mode.yaml", "boot:\n  mode: live\n")
+	if _, err := Load(g, ""); err == nil || !strings.Contains(err.Error(), "mode") {
+		t.Errorf("boot.mode must be rejected as unknown: %v", err)
 	}
 }
 

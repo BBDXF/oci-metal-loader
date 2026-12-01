@@ -142,7 +142,7 @@ Docker/OCI 镜像（`pull docker:`、`import oci-*`、`type: oci`）是**实验�
     ├── omloader-mini.iso            纯基础系统（Debian 13 内核/驱动/工具 + stage 1）
     ├── inject/omloader-payload.cpio.gz   omloader payload（二进制、脚本、unit、TUI、额外工具）；必需
     ├── lives/*.iso                  可选：Debian live 13 ISO（备选基础系统；不支持 Ubuntu）
-    ├── boot.yaml                    全局配置（boot.mode mini|live、default_image、guest_defaults 等）
+    ├── boot.yaml                    全局配置（default_image、guest_defaults 等）
     ├── sources.yaml                 自定义镜像源/镜像站
     ├── console.conf                 可选：控制台字体
     ├── firmware/                    可选：额外固件（路径同 /lib/firmware）
@@ -186,7 +186,7 @@ Docker/OCI 镜像（`pull docker:`、`import oci-*`、`type: oci`）是**实验�
 1. 从 <https://www.debian.org/CD/live/> 下载官方 amd64 Debian 13 "trixie" live ISO，并用 `SHA256SUMS` 校验。xfce 以外的版本预期可用但未测试。
 2. 复制到 `<数据分区>/omloader/lives/`（任意 `*.iso` 文件名，不含空格）。确认已安装 `ventoy/ventoy_grub.cfg`，且存在 `omloader/inject/omloader-payload.cpio.gz`（缺失时菜单会打印路径与修复提示并等待）。
 3. 启动后在 Ventoy 中按 **F6**（不操作则启动默认的 mini），选择 `omloader live: <路径>`。它启动到控制台（不启动桌面），omloader TUI 在 tty1/串口。
-4. `boot.yaml` 里的 `boot.mode`（`mini`|`live`，没有 `auto`）只做校验并作为配置记录；实际使用哪个底座由 F6 菜单里选的条目决定。
+4. 底座由 Ventoy F6 菜单里选的条目决定，`boot.yaml` 中没有对应设置。
 
 *限制：*仅支持 Debian（Ubuntu casper 不支持：其 initrd 缺 exfat）；仅 F6 菜单，不出现在 Ventoy 主列表。
 

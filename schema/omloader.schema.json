@@ -165,11 +165,6 @@
         "default_snapshot": {
           "type": "string"
         },
-        "mode": {
-          "type": "string",
-          "enum": ["mini", "live"],
-          "default": "mini"
-        },
         "kernel_cmdline_extra": {
           "type": "string"
         },

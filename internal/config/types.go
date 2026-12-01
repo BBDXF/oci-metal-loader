@@ -140,10 +140,6 @@ type Boot struct {
 	Timeout            int    `yaml:"timeout" json:"timeout"`
 	DefaultSnapshot    string `yaml:"default_snapshot" json:"default_snapshot"`
 	KernelCmdlineExtra string `yaml:"kernel_cmdline_extra" json:"kernel_cmdline_extra"`
-	// Mode: which boot layer this configuration belongs to — "mini" (the omloader ISO environment, default) or
-	// "live" (an environment booted from a Debian live ISO under omloader/lives/ with inject/omloader-payload.cpio.gz
-	// appended). There is intentionally no "auto": Ventoy's GRUB menu discovers the lives, config never guesses.
-	Mode string `yaml:"mode" json:"mode"`
 	// DefaultImage: image to boot automatically (after Timeout seconds) when the kernel command line has no
 	// omloader.image= (e.g. under Ventoy, which cannot pass kernel parameters). Empty = drop to the shell.
 	DefaultImage string `yaml:"default_image" json:"default_image"`

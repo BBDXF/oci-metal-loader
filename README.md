@@ -142,7 +142,7 @@ Partition 1: data partition (exFAT/NTFS, label VTOYDATA)  -> /mnt/images in the 
     ├── omloader-mini.iso            pure base (Debian 13 kernel/drivers/tools + stage 1)
     ├── inject/omloader-payload.cpio.gz   the omloader payload (binary, scripts, units, TUI, extra tools); required
     ├── lives/*.iso                  optional Debian live 13 ISOs (alternative base; no Ubuntu)
-    ├── boot.yaml                    global config (boot.mode mini|live, default_image, guest_defaults, ...)
+    ├── boot.yaml                    global config (default_image, guest_defaults, ...)
     ├── sources.yaml                 your image sources / mirrors
     ├── console.conf                 optional console font
     ├── firmware/                    optional extra firmware (same paths as /lib/firmware)
@@ -186,7 +186,7 @@ Releases ship only `omloader-mini.iso` (+ config zip + payload); a Debian live I
 1. Download an official amd64 Debian 13 "trixie" live ISO from <https://www.debian.org/CD/live/> and verify it against `SHA256SUMS`. Other flavours than xfce are expected to work but untested.
 2. Copy it to `<data>/omloader/lives/` (any `*.iso` name, no spaces). Make sure `ventoy/ventoy_grub.cfg` is installed and `omloader/inject/omloader-payload.cpio.gz` exists (without it the menu prints the path and a fix and waits).
 3. Boot, press **F6** in Ventoy (waiting boots mini, the default), pick `omloader live: <path>`. It boots to the console (desktop not started); the omloader TUI is on tty1/serial.
-4. `boot.mode` in `boot.yaml` (`mini`|`live`, no `auto`) is only validated and recorded as configuration; the F6 menu entry you pick decides the base.
+4. The base is selected by the Ventoy F6 menu entry you pick; there is no `boot.yaml` setting for it.
 
 *Limits:* Debian only (Ubuntu casper is unsupported: its initrd lacks exfat); F6 only, not in the Ventoy main list.
 
