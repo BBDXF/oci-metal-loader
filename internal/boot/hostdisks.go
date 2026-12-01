@@ -283,6 +283,11 @@ func RebaseExtents(ex []Extent, startSectors uint64) []Extent {
 
 // README renders /mnt/disks/README.txt.
 func HostDisksReadme(cfg config.HostDisks, disks []HDDisk) string {
+	return HostDisksReadmeHints(cfg, disks, nil)
+}
+
+// HostDisksReadmeHints is HostDisksReadme plus a "missing module" hint per entry (key: disk/name).
+func HostDisksReadmeHints(cfg config.HostDisks, disks []HDDisk, hints map[string]string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "omloader host disks (mode %s, %s)\n\n", cfg.EffMode(), map[bool]string{true: "all disks", false: "boot disk only"}[cfg.AllDisks()])
 	b.WriteString("This machine's own disks appear here as <disk>/<name>, mounted on first access.\n")
@@ -307,6 +312,9 @@ func HostDisksReadme(cfg config.HostDisks, disks []HDDisk) string {
 				note += "  [not mounted: " + orStr(p.FSType, "unknown") + "]"
 			}
 			fmt.Fprintf(&b, "%s/%s/%s  (%s%d, %s)%s\n", cfg.Root(), d.Name, p.Name, d.Name, p.N, orStr(p.FSType, "?"), note)
+			if h := hints[d.Name+"/"+p.Name]; h != "" {
+				fmt.Fprintf(&b, "    WARNING: %s\n", h)
+			}
 		}
 	}
 	return b.String()
@@ -622,6 +630,11 @@ func ReplaceFstabBlock(fstab string, lines []string) string {
 
 // ApplyHostDisks writes/refreshes (or removes, when off) the guest's fstab block and /mnt/disks/README.txt. root must be writable.
 func ApplyHostDisks(root string, cfg config.HostDisks, pl []HostDiskPlan, out io.Writer) error {
+	return ApplyHostDisksHints(root, cfg, pl, out, nil)
+}
+
+// ApplyHostDisksHints is ApplyHostDisks with per-entry hints (see HostDiskHints) added to README.txt.
+func ApplyHostDisksHints(root string, cfg config.HostDisks, pl []HostDiskPlan, out io.Writer, hints map[string]string) error {
 	old, had := readGuest(root, "/etc/fstab")
 	if !cfg.Enabled() || len(pl) == 0 {
 		if had && strings.Contains(old, HostDisksBegin) {
@@ -638,7 +651,7 @@ func ApplyHostDisks(root string, cfg config.HostDisks, pl []HostDiskPlan, out io
 	if err := guestWrite(root, "/etc/udev/rules.d/99-zz-omloader-dm.rules", []byte(dmUdevRules), 0o644); err != nil {
 		return err
 	}
-	if err := guestWrite(root, filepath.Join(cfg.Root(), "README.txt"), []byte(HostDisksReadme(cfg, disks)), 0o644); err != nil {
+	if err := guestWrite(root, filepath.Join(cfg.Root(), "README.txt"), []byte(HostDisksReadmeHints(cfg, disks, hints)), 0o644); err != nil {
 		return err
 	}
 	fmt.Fprintf(out, "OMLOADER: host disks: %d fstab entries under %s (mode %s)\n", len(lines), cfg.Root(), cfg.EffMode())
@@ -773,4 +786,75 @@ func ClaimedPartDev(pd *HostDiskPlan, startSectors uint64) string {
 		}
 	}
 	return ""
+}
+
+// hdModule returns the kernel module a filesystem needs ("" = none/always there).
+func hdModule(fs string) string {
+	switch fs {
+	case "exfat", "vfat", "xfs", "btrfs":
+		return fs
+	case "ntfs", "ntfs3":
+		return "ntfs3"
+	}
+	return ""
+}
+
+// HostDiskHints checks the guest's modules for every mountable planned partition and returns hints keyed by disk/name
+// (log lines are the values prefixed by the loader). Nothing is fatal; empty when everything is available.
+func HostDiskHints(r Runner, root, kver string, cfg config.HostDisks, pl []HostDiskPlan) map[string]string {
+	if kver == "" {
+		return nil
+	}
+	osr, _ := readGuest(root, "/etc/os-release")
+	hasNTFS3G := guestExists(root, "/usr/bin/ntfs-3g") || guestExists(root, "/sbin/mount.ntfs-3g")
+	out := map[string]string{}
+	have := map[string]bool{}
+	for _, d := range pl {
+		for _, p := range d.Parts {
+			m := hdModule(p.FS)
+			if m == "" || !MountableFS(p.FS) {
+				continue
+			}
+			ok, seen := have[m]
+			if !seen {
+				_, err := r.Run("modprobe", "-d", root, "-S", kver, "--show-depends", m)
+				ok = err == nil
+				have[m] = ok
+			}
+			if ok || m == "ntfs3" && hasNTFS3G {
+				continue
+			}
+			name := m
+			if m == "ntfs3" {
+				name = "ntfs3 (or ntfs-3g)"
+			}
+			out[d.Name+"/"+p.Name] = fmt.Sprintf("guest kernel %s has no %s module: %s/%s/%s will not mount. %s",
+				kver, name, cfg.Root(), d.Name, p.Name, hdInstallHint(osr, m))
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+func hdInstallHint(osrelease, mod string) string {
+	id := map[string]bool{}
+	for _, l := range strings.Split(osrelease, "\n") {
+		k, v, _ := strings.Cut(strings.TrimSpace(l), "=")
+		if k == "ID" || k == "ID_LIKE" {
+			for _, f := range strings.Fields(strings.Trim(v, "\"'")) {
+				id[f] = true
+			}
+		}
+	}
+	switch {
+	case id["ubuntu"]:
+		return "In the guest run: sudo apt install linux-modules-extra-$(uname -r)"
+	case id["arch"]:
+		return "Arch's kernel ships it; check that the installed kernel package matches the running kernel"
+	case id["debian"]:
+		return "Install the kernel module package that provides " + mod + " (Debian's generic linux-image ships it)"
+	}
+	return "Install a kernel module package providing " + mod
 }

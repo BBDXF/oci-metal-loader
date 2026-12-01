@@ -338,6 +338,7 @@ guest_defaults:
 - 虚拟机（kexec）：加载器读取 GPT/MBR，客户机 initramfs 把整盘映射为一个 dm-linear（`oml-<盘>`），再为每个分区映射 `oml-<盘>p<N>`；store 文件映射也基于同一个整盘设备，因此不会出现分区/整盘占用冲突。fstab 条目（`noauto,x-systemd.automount,nofail`）写入客户机。容器则 bind 挂载加载器自己的挂载点。
 - omloader 数据/存储分区默认可读写（与 Ventoy 一致）；设 `force_rw_data: false`（或 `mode: ro`）可保持只读，`mode: off` 则完全不显示本机磁盘。切勿删除或移动 `omloader/store.img` 及 `omloader/` 下任何内容。
 - NTFS 需要客户机有驱动（`ntfs3` 模块或 `ntfs-3g`），不少发行版 VM 内核两者都没有（需在镜像里安装 `ntfs-3g`）。若 Windows 启用了快速启动/休眠，卷为脏状态，ntfs3 会拒绝读写挂载：请完全关机（或关闭快速启动）。
+- 虚拟机：若客户机内核缺少已映射文件系统所需的模块（如 Ubuntu 云内核未装 `linux-modules-extra` 时的 exfat），加载器会在 kexec 前打印警告，并在 `README.txt` 中加入同样提示（仅改 README，不阻止启动）。
 - 仅全局配置（无按镜像覆盖）。
 
 ### 9.5 虚拟机根盘大小（`vm_root_size`）

@@ -339,6 +339,7 @@ guest_defaults:
 - VMs (kexec): the loader reads the GPT/MBR and the guest initramfs maps the whole disk as one dm-linear (`oml-<disk>`) plus one per partition (`oml-<disk>p<N>`); the store-file mapping uses the same whole-disk device, so there is no partition-vs-disk claim conflict. fstab entries (`noauto,x-systemd.automount,nofail`) are written into the guest. Containers get the loader's own mounts bind-mounted.
 - The omloader data/store partition is read-write by default (like Ventoy); set `force_rw_data: false` (or `mode: ro`) to keep it read-only, `mode: off` to hide all host disks. Never delete or move `omloader/store.img` or anything under `omloader/`.
 - NTFS needs a guest driver (`ntfs3` module or `ntfs-3g`); many distro VM kernels ship neither (install `ntfs-3g` in the image). If Windows used Fast Startup/hibernation the volume is dirty and ntfs3 refuses read-write: shut Windows down fully (or disable Fast Startup).
+- VMs: if the guest kernel lacks the module for a mapped filesystem (e.g. exfat in Ubuntu cloud kernels without `linux-modules-extra`), the loader prints a warning before kexec and adds the same hint to `README.txt` (only README is touched; boot is never blocked).
 - Global setting only (no per-image override).
 
 ### 9.5 VM root size (`vm_root_size`)

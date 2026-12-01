@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 
 	"omloader/internal/config"
@@ -466,7 +467,21 @@ func Execute(o Options, res *config.Resolved, p *Plan, r Runner) (string, error)
 		if hdc := res.Config.GuestDefaults.HostDisks; hdc.Enabled() || guestExists(mnt, "/etc/fstab") {
 			hpl := hdPlan
 			if _, err := r.Run("mount", "-o", "remount,rw", mnt); err == nil {
-				if err := ApplyHostDisks(mnt, hdc, hpl, out); err != nil {
+				var hints map[string]string
+				if hdc.Enabled() && kernelReal != "" {
+					if kv, err := kernelVersion(mnt, kernelReal); err == nil {
+						hints = HostDiskHints(r, mnt, kv, hdc, hpl)
+						keys := make([]string, 0, len(hints))
+						for k := range hints {
+							keys = append(keys, k)
+						}
+						sort.Strings(keys)
+						for _, k := range keys {
+							fmt.Fprintf(warn, "warning: host disks: %s\n", hints[k])
+						}
+					}
+				}
+				if err := ApplyHostDisksHints(mnt, hdc, hpl, out, hints); err != nil {
 					fmt.Fprintf(warn, "warning: host disks: %v (the guest boots anyway)\n", err)
 				}
 			}
