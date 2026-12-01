@@ -5,6 +5,7 @@ VERSION    ?= $(shell build/version.sh)
 LDFLAGS    := -s -w -X main.version=$(VERSION)
 OML_REMOTE ?=
 OML_RDIR   ?= omloader-test
+KERNEL_SUITE ?= backports
 export SSHPASS := $(OML_REMOTE_PASS)
 SSH  = $(if $(OML_REMOTE_PASS),sshpass -e )ssh -o StrictHostKeyChecking=no $(OML_REMOTE)
 RSH  = $(if $(OML_REMOTE_PASS),sshpass -e )ssh -o StrictHostKeyChecking=no

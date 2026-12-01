@@ -6,8 +6,8 @@ ARG DEBIAN_RELEASE=trixie
 FROM debian:${DEBIAN_RELEASE} AS live
 ARG DEBIAN_RELEASE
 ARG DEBIAN_MIRROR=http://deb.debian.org/debian
-# KERNEL_SUITE=backports (experimental, opt-in): kernel + firmware-* from $DEBIAN_RELEASE-backports
-ARG KERNEL_SUITE=
+# KERNEL_SUITE=backports (default; "stable" = Debian 13 6.12): kernel + firmware-* from $DEBIAN_RELEASE-backports
+ARG KERNEL_SUITE=backports
 ENV DEBIAN_FRONTEND=noninteractive
 RUN sed -i "s#http://deb.debian.org/debian#$DEBIAN_MIRROR#g; s#^Components: main\$#Components: main non-free-firmware#" /etc/apt/sources.list.d/debian.sources
 RUN if [ "$KERNEL_SUITE" = backports ]; then \
