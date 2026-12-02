@@ -35,6 +35,9 @@ func TestSyncScriptSyntaxAndExfatClear(t *testing.T) {
 	os.WriteFile(dev, b, 0o644)
 	i := strings.Index(script, `set -- $($B dd if=$dev`)
 	j := strings.Index(script, "      fi\n    fi\n    echo")
+	if !strings.Contains(script, "LAST RESORT") || !strings.Contains(script, "LO -d") {
+		t.Fatal("loop detach / last-resort guard missing")
+	}
 	if i < 0 || j < 0 {
 		t.Fatal("snippet not found")
 	}
