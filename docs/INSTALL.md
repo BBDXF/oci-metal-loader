@@ -77,6 +77,18 @@ Names and paths are fixed by the code: `ventoy_grub.cfg` hard-codes `/omloader/o
 | B. **`OMLOADER` partition** (most robust) | Add an ext4 (xfs/btrfs also accepted) partition labelled `OMLOADER` (e.g. `mkfs.ext4 -L OMLOADER /dev/sdX3`, on the free space after reserving it in Ventoy2Disk *Option → Partition configuration → Preserve some space*). | One filesystem layer less; a real `OMLOADER` partition always wins over a store file. |
 | C. **Nothing** | Auto-create disabled/impossible (`auto_create: false`, read-only host, too little space). | Snapshots/cache live in RAM and vanish at poweroff (`SNAPOK=0`). Fine for trying it out. |
 
+**Sizing the `OMLOADER` partition / `store.img`.** Rule of thumb:
+
+`size ≈ (VMs × vm_root_size + snapshot reserve) ÷ (1 − min_free_percent)`, with `vm_root_size` = 20G (default), reserve = 50% of the VM part (more if you keep many snapshots), `min_free_percent` = 10% (the loader refuses to create/boot below it). Containers add what their `upper` dirs grow to (usually hundreds of MB to a few GB each).
+
+| VMs | VM disks (×20G) | + reserve 50% | ÷ 0.9 | Recommended |
+|---|---|---|---|---|
+| 1 | 20G | 30G | 34G | **40G** (minimum realistic: 30G) |
+| 2 | 40G | 60G | 67G | **80G** |
+| 4 | 80G | 120G | 134G | **150G** |
+
+Why: each VM boots from a dm-snapshot whose COW file (`snapshots/<image>/<id>.cow`) can grow up to the grown virtual size (`vm_root_size`); every snapshot/branch keeps its own COW, and data volumes plus the download cache (`cache/`) live in the store too. COW files are sparse on ext4/xfs/btrfs, so 20G per VM is the worst case; light use needs far less. Base images (`base.raw`, `rootfs.squashfs`) live in `omloader/images/` on the *data* partition, not in the store (only with no data partition do they go to the store). `snapshot flatten` writes a new image (up to the grown size, e.g. 20G) into the images folder and `export --raw/--qcow2/--squashfs` writes to the path you give: budget that space on the target, not in the store. The auto-created `store.img` is **20G, enough for about one lightly used VM**. Make it bigger before first boot with `storage.snapshots.store_file.size: 80G` in `omloader/boot.yaml`, or create it by hand: `omloader store create --path /mnt/images/omloader/store.img --size 80G` (grow wizard in the TUI Storage tab; see [store-file.md](store-file.md)). On exFAT the file is fully allocated, so it needs that much free space on the stick.
+
 **Which partition is the data partition?** 1. the one named by the kernel flag `omloader.data=LABEL=x|UUID=x|/dev/x`, 2. the partition labelled `VTOYDATA`, 3. otherwise **the partition that holds the ISO file**, whatever its label (e.g. `VHDX`). No relabelling is needed. (On an `OMLOADER` store without a data partition the images folder is `omloader/images/` there.)
 **NTFS** works everywhere, including the partition holding the ISO: stage 1 mounts it with the in-kernel driver (`ntfs3`, else `ntfs` on 7.x) and falls back to ntfs-3g (FUSE). If Windows left the volume hibernated (Fast Startup) or dirty, it is mounted **read-only** (images stay usable, a store file on it does not).
 
@@ -110,7 +122,7 @@ Two independent countdowns chain together: **Ventoy** opens the F6 menu and boot
      ]
    }
    ```
-   The text after `F6>` must equal the title of the first entry in `ventoy/ventoy_grub.cfg` exactly (change both together). After 5 s without a key Ventoy opens the F6 menu, which boots the first entry (`omloader mini`) after its own 8 s. (The example also contains a `menu_alias` entry whose image path is `/omloader/omloader-<version>.iso`; the bundle's file is `omloader-mini.iso`, so adjust or drop it.)
+   The text after `F6>` must equal the title of the first entry in `ventoy/ventoy_grub.cfg` exactly (change both together). After 5 s without a key Ventoy opens the F6 menu, which boots the first entry (`omloader mini`) after its own 8 s.
 2. **omloader side**: `omloader/boot.yaml` on the same partition:
    ```yaml
    boot:

@@ -23,7 +23,7 @@ The bundle's `omloader/omloader-mini.iso` (+ payload) boots from a Ventoy stick 
      ]
    }
    ```
-   The text after `F6>` is the fixed title of the first F6 entry and must match `ventoy_grub.cfg`. (The example's `menu_alias` image path says `omloader-<version>.iso`; the real file is `omloader-mini.iso`.)
+   The text after `F6>` is the fixed title of the first F6 entry and must match `ventoy_grub.cfg`.
 4. Loader data, all inside `omloader/` of the data partition: `omloader-mini.iso`, `inject/omloader-payload.cpio.gz`, `lives/*.iso` (optional Debian live), `boot.yaml`, `sources.yaml`, `images/<name>/image.yaml`, `firmware/`, `console.conf`, `last-boot`, `store.img`.
    The **data partition** is, in order: `omloader.data=LABEL=x|UUID=x|/dev/x` (kernel flag), the partition labelled `VTOYDATA`, otherwise **the partition holding the ISO** (whatever its label, e.g. `VHDX`; no relabelling needed).
    An `OMLOADER` ext4 partition (snapshots) is looked up by label. `ventoy/ventoy.json` is Ventoy's own file and the only loader-related thing outside `omloader/` (besides `ventoy/ventoy_grub.cfg` and the reference folders).

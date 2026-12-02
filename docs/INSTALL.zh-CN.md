@@ -75,6 +75,18 @@
 | B. **`OMLOADER` 分区**（最稳） | 增加一个卷标为 `OMLOADER` 的 ext4（也接受 xfs/btrfs）分区（如 `mkfs.ext4 -L OMLOADER /dev/sdX3`；可在 Ventoy2Disk 的 *选项 → 分区设置 → 保留空间* 里预留）。 | 少一层文件系统；真正的 `OMLOADER` 分区总是优先于存储文件。 |
 | C. **都不要** | 自动创建被禁用/无法进行（`auto_create: false`、宿主只读、空间不足）。 | 快照/缓存只在内存里，关机即丢（日志里会显示 `SNAPOK=0`）。适合试用。 |
 
+**OMLOADER 分区 / `store.img` 容量建议。** 经验公式：
+
+`大小 ≈ (虚拟机数量 × vm_root_size + 快照预留) ÷ (1 − min_free_percent)`；`vm_root_size` 默认 20G，快照预留取虚拟机部分的 50%（快照很多时再加），`min_free_percent` 默认 10%（低于它加载器会拒绝创建/启动）。容器另加其 `upper` 目录的增长量（通常几百 MB 到几 GB）。
+
+| 虚拟机数 | 虚拟机盘（×20G） | + 50% 预留 | ÷ 0.9 | 推荐值 |
+|---|---|---|---|---|
+| 1 | 20G | 30G | 34G | **40G**（实际最低 30G） |
+| 2 | 40G | 60G | 67G | **80G** |
+| 4 | 80G | 120G | 134G | **150G** |
+
+原因：每台虚拟机用 dm-snapshot，其 COW 文件（`snapshots/<image>/<id>.cow`）最大可长到扩容后的虚拟大小（`vm_root_size`）；每个快照/分支各有一份 COW；数据卷和下载缓存（`cache/`）也在存储里。COW 在 ext4/xfs/btrfs 上是稀疏文件，所以每台 20G 是最坏情况，轻度使用远小于此。基础镜像（`base.raw`、`rootfs.squashfs`）放在**数据分区**的 `omloader/images/`，不占存储（仅在没有数据分区时才放进存储）。`snapshot flatten` 会把新镜像（最大为扩容后大小，如 20G）写进 images 目录，`export --raw/--qcow2/--squashfs` 写到你指定的路径：请在目标位置预留空间，而不是存储里。自动创建的 `store.img` 默认 **20G，只够约 1 台轻度使用的虚拟机**。首次启动前可在 `omloader/boot.yaml` 设 `storage.snapshots.store_file.size: 80G`，或手工创建：`omloader store create --path /mnt/images/omloader/store.img --size 80G`（TUI Storage 页有扩容向导，见 [store-file.md](store-file.md)）。exFAT 上文件会被完整分配，需要 U 盘有同样多的剩余空间。
+
 **哪个分区是数据分区？** 1. 内核参数 `omloader.data=LABEL=x|UUID=x|/dev/x` 指定的分区；2. 卷标为 `VTOYDATA` 的分区；3. 否则就是**存放 ISO 文件的那个分区**，不管卷标是什么（例如 `VHDX`），无需改名。
 **NTFS** 处处可用，包括存放 ISO 的分区：第一阶段优先用内核驱动（`ntfs3`，否则 7.x 的 `ntfs`），失败再回退 ntfs-3g（FUSE）。若 Windows 让卷处于休眠（快速启动）或脏状态，则以**只读**挂载（镜像可用，其上的存储文件不可用）。
 
@@ -108,7 +120,7 @@ payload 缺失会明确报错（菜单打印路径与处理办法，或底座以
      ]
    }
    ```
-   `F6>` 之后的文字必须与 `ventoy/ventoy_grub.cfg` 第一项的标题完全一致（两处一起改）。5 秒无按键后 Ventoy 打开 F6 菜单，菜单再过 8 秒启动第一项（`omloader mini`）。（示例里还有一条 `menu_alias`，其镜像路径是 `/omloader/omloader-<version>.iso`；压缩包里的文件叫 `omloader-mini.iso`，请相应修改或删除。）
+   `F6>` 之后的文字必须与 `ventoy/ventoy_grub.cfg` 第一项的标题完全一致（两处一起改）。5 秒无按键后 Ventoy 打开 F6 菜单，菜单再过 8 秒启动第一项（`omloader mini`）。
 2. **omloader 一侧**：同一分区上的 `omloader/boot.yaml`：
    ```yaml
    boot:

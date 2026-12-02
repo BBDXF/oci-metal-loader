@@ -131,6 +131,8 @@ Docker/OCI images (`pull docker:`, `import oci-*`, `type: oci`) are **EXPERIMENT
 
 Recommendations, not hard rules. Real-hardware statements are marked *(untested)*.
 
+**Size the store**: about `VMs × 20G × 1.5 ÷ 0.9` (1 VM ≈ 40G, 2 ≈ 80G, 4 ≈ 150G); the auto-created `store.img` is only 20G. See [docs/INSTALL.md](docs/INSTALL.md) "Sizing the `OMLOADER` partition".
+
 **Layout of the stick** (full reference: [docs/INSTALL.md](docs/INSTALL.md) section "On the Ventoy stick"):
 
 ```text
