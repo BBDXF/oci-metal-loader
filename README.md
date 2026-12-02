@@ -181,12 +181,24 @@ Releases ship one bundle zip (`omloader-mini.iso` + payload + config); a Debian 
 *When to use a Debian live ISO:* hardware is not detected in mini (NIC, Wi-Fi, GPU, storage controller; `dmesg | grep -i firmware` shows failed loads) and `omloader/firmware/` did not help; you want to compare against stock Debian when troubleshooting *(real hardware untested)*.
 
 *How:*
-1. Download an official amd64 Debian 13 "trixie" live ISO from <https://www.debian.org/CD/live/> and verify it against `SHA256SUMS`. Other flavours than xfce are expected to work but untested.
+1. Download an official amd64 live ISO (see "Three base choices" below) and verify it against `SHA256SUMS`. Other flavours than xfce are expected to work but untested.
 2. Copy it to `<data>/omloader/lives/` (any `*.iso` name, no spaces). Make sure `ventoy/ventoy_grub.cfg` is installed and `omloader/inject/omloader-payload.cpio.gz` exists (without it the menu prints the path and a fix and waits).
 3. Boot, press **F6** in Ventoy (waiting boots mini, the default), pick `omloader live: <path>`. It boots to the console (desktop not started); the omloader TUI is on tty1/serial.
 4. The base is selected by the Ventoy F6 menu entry you pick; there is no `boot.yaml` setting for it.
 
 *Limits:* Debian only (Ubuntu casper is unsupported: its initrd lacks exfat); F6 only, not in the Ventoy main list.
+
+**Three base choices**
+
+| Base | Source | Kernel / firmware | Use when |
+|---|---|---|---|
+| omloader mini (default) | release zip | 7.3.x (trixie-backports) / 20260916 | best compatibility; start here |
+| Debian live 13 (stable) | <https://cdimage.debian.org/debian-cd/current-live/amd64/iso-hybrid/> | 6.12 | you want the stable, older kernel, or the broader stock firmware set |
+| Debian testing weekly live | <https://cdimage.debian.org/cdimage/weekly-live-builds/amd64/iso-hybrid/> | as of 2026-11-30: 7.3.6 / 20261019 (live-boot 1:20250815) | brand-new hardware that needs the newest kernel/firmware |
+
+Testing weekly: official Debian Images team builds. Take `debian-live-testing-amd64-standard.iso` (text, ~2.6 GB); desktop flavours work the same but are larger. Caveats: rebuilt weekly and the file name has no date and is overwritten, so keep a copy that works; it can occasionally be broken; no security support; **not verified by omloader tests**. Ubuntu and other distributions remain unsupported.
+
+The F6 menu lists every `omloader/lives/*.iso` (glob, any name, no spaces), so `debian-live-testing-amd64-standard.iso` shows up as `omloader live: /omloader/lives/debian-live-testing-amd64-standard.iso`. Several ISOs can sit side by side.
 
 **Choosing the base**
 - Use **mini** (default): it is the tested base and carries the newer kernel (7.3, trixie-backports; `KERNEL_SUITE=stable` builds 6.12) and firmware 20260916. Switch to a Debian live 13 ISO only when hardware needs firmware mini lacks (live has the broader firmware set, but an older 6.12 kernel). The base is picked in the F6 menu; there is no `boot.yaml` setting.
