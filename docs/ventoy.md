@@ -1,39 +1,50 @@
-# Using omloader.iso with Ventoy
+# Using omloader with Ventoy
 
-`omloader.iso` boots from a Ventoy stick (UEFI x86_64), in **normal mode and GRUB2 mode**. Tested with Ventoy 1.1.17 in QEMU/OVMF
+The bundle's `omloader/omloader-mini.iso` (+ payload) boots from a Ventoy stick (UEFI x86_64) through the **F6 menu** (`ventoy/ventoy_grub.cfg`); the mini ISO itself also boots from Ventoy's main list in **normal mode and GRUB2 mode** (stage 1 then reads the payload file from the partition). Tested with Ventoy 1.1.17 in QEMU/OVMF
 (`make e2e-ventoy`; the test builds a rootless Ventoy-layout disk, see `test/make-ventoy-disk.sh`).
 
 ## Setup
-1. Install Ventoy as usual (Ventoy2Disk). The first (exFAT/NTFS/ext4/XFS/FAT32) partition holds the files; NTFS is fine (stage 1 reads it with ntfs-3g).
-2. Extract the release bundle `omloader-<version>.zip` into the root of the Ventoy data partition (it contains `omloader/omloader-mini.iso`, `omloader/inject/omloader-payload.cpio.gz`, `ventoy/ventoy_grub.cfg`, `ventoy/ventoy.json.example`, `boot.yaml`, ...; the loader keeps everything in the one folder `omloader/`). Upgrade: overwrite only `omloader/omloader-mini.iso`, `omloader/inject/`, `ventoy/ventoy_grub.cfg`. Build it yourself: `make iso payload bundle` -> `out/omloader-<ver>.zip`.
-3. Optional `ventoy/ventoy.json`:
+1. Install Ventoy as usual (Ventoy2Disk). The first (exFAT/NTFS/ext4/XFS/FAT32) partition holds the files; NTFS is fine (stage 1 mounts it with ntfs3 → ntfs, ntfs-3g as fallback).
+2. Extract the release bundle `omloader-<version>.zip` into the root of the Ventoy data partition (the zip root = the partition root; built by `build/mk-bundle.sh` = `make bundle`, after `make iso payload`). Resulting tree (the loader keeps everything in the one folder `omloader/`; the full annotated tree is in [INSTALL.md section 3](INSTALL.md#3-install-on-a-ventoy-stick)):
+   ```text
+   ventoy/ventoy_grub.cfg  ventoy/ventoy.json.example
+   omloader/omloader-mini.iso  omloader/inject/omloader-payload.cpio.gz
+   omloader/boot.yaml  omloader/sources.yaml  omloader/{images,lives,firmware}/README.txt
+   schema/  examples/  README-FIRST.txt
+   ```
+   Upgrade: overwrite only `omloader/omloader-mini.iso`, `omloader/inject/`, `ventoy/ventoy_grub.cfg`; keep `images/`, `store.img`, `boot.yaml`, `last-boot`, `ventoy/ventoy.json`.
+3. Optional `ventoy/ventoy.json` (the bundle only ships `ventoy.json.example`; merge by hand, never overwrite yours):
    ```json
    {
-     "control": [ { "VTOY_DEFAULT_IMAGE": "/omloader/omloader-<version>.iso" }, { "VTOY_MENU_TIMEOUT": "5" } ],
-     "menu_alias": [ { "image": "/omloader/omloader-<version>.iso", "alias": "OCI Metal Loader" } ]
+     "control": [
+       { "VTOY_DEFAULT_IMAGE": "F6>omloader mini (/omloader/omloader-mini.iso)" },
+       { "VTOY_MENU_TIMEOUT": "5" },
+       { "VTOY_SECONDARY_BOOT_MENU": "0" }
+     ]
    }
    ```
-4. Loader data, all inside `omloader/` of the data partition: `omloader-<ver>.iso`, `boot.yaml`, `sources.yaml`, `images/<name>/image.yaml`, `store.img`.
+   The text after `F6>` is the fixed title of the first F6 entry and must match `ventoy_grub.cfg`.
+4. Loader data, all inside `omloader/` of the data partition: `omloader-mini.iso`, `inject/omloader-payload.cpio.gz`, `lives/*.iso` (optional Debian live), `boot.yaml`, `sources.yaml`, `images/<name>/image.yaml`, `firmware/`, `console.conf`, `last-boot`, `store.img`.
    The **data partition** is, in order: `omloader.data=LABEL=x|UUID=x|/dev/x` (kernel flag), the partition labelled `VTOYDATA`, otherwise **the partition holding the ISO** (whatever its label, e.g. `VHDX`; no relabelling needed).
-   An `OMLOADER` ext4 partition (snapshots) is looked up by label as without Ventoy. `ventoy/ventoy.json` is Ventoy's own file and the only loader-related thing outside `omloader/`.
+   An `OMLOADER` ext4 partition (snapshots) is looked up by label. `ventoy/ventoy.json` is Ventoy's own file and the only loader-related thing outside `omloader/` (besides `ventoy/ventoy_grub.cfg` and the reference folders).
 
 ## How the loader finds the ISO
 Ventoy cannot pass kernel parameters and (for an unknown distribution) does not inject a hook, so the kernel never sees the ISO as a CD-ROM.
 Stage 1 (`build/stage1-init`) therefore searches, in order: (a) `omloader.live=`/label `OMLOADER_LIVE`, (b) any block device
 holding `live/live.squashfs` (`/dev/sr*`, `/dev/mapper/*`, disks), (c) **iso-scan**: every partition (exfat, **ntfs**, vfat, ext2/3/4, xfs)
-is mounted read-only and searched for `omloader.iso` at `/`, `/omloader/` (also `omloader-<ver>.iso`), `/ISO/`, then for any `*.iso` within two directory levels whose volume label is
-`OMLOADER_LIVE`. `omloader.isofile=/path.iso` [`omloader.isodev=LABEL=…|UUID=…|/dev/…`] pins it (in GRUB2 mode `grub.cfg` passes `omloader.isofile=` itself
+is mounted read-only and searched for `omloader/omloader.iso`, `omloader/omloader-*.iso` (the bundle's `omloader-mini.iso`), `/omloader.iso`, `/ISO/omloader.iso`, then for any `*.iso` within two directory levels whose volume label is
+`OMLOADER_LIVE`. `omloader.isofile=/path.iso` [`omloader.isodev=LABEL=…|UUID=…|/dev/…`] pins it (the F6 mini entry passes `omloader.isofile=/omloader/omloader-mini.iso`; in GRUB2 mode the ISO's `grub.cfg` passes it itself
 when Ventoy exports `vt_chosen_path`). The ISO is loop-mounted; the host file system stays mounted (`/run/medium-host`, details in `/run/omloader/medium.env`) so the
-loop device stays valid. The serial/tty log says how: `OMLOADER_STAGE1: live medium /dev/nvme0n1p1 (iso-scan: dev=… fs=exfat file=/omloader.iso)`.
+loop device stays valid. The serial/tty log says how: `OMLOADER_STAGE1: live medium /dev/nvme0n1p1 (iso-scan: dev=… fs=exfat file=/omloader/omloader-mini.iso)`.
 If the host partition is the data partition (see 4.) or labelled `OMLOADER` it is switched to read-write in stage 1 so `omloader-mounts` can use it as images/snapshot store without a conflicting second mount.
 (NTFS cannot be remounted: stage 1 releases the ISO, mounts ntfs-3g read-write again and re-attaches the ISO; a dirty or hibernated volume — Windows Fast Startup — stays **read-only**, images remain usable.) A partition holding the ISO while a different `VTOYDATA`/`omloader.data=` partition exists stays read-only. At shutdown `mounts.sh stop` unmounts the data partitions in the right order.
 
 ### iso-scan order (stage 1)
 Partitions that look like Ventoy (label `Ventoy`/`VTOYDATA`, or a `ventoy/` directory) are tried first, then the rest. On each partition the steps are:
 pinned `omloader.isofile=` > `ventoy/ventoy.json` `VTOY_DEFAULT_SEARCH_ROOT` (ISOs below that directory, up to 3 levels; same meaning as in Ventoy) >
-`VTOY_DEFAULT_IMAGE` (an absolute path; Ventoy also requires it inside the search root) > `omloader/omloader*.iso`, `/omloader.iso`, `/ISO/omloader.iso` > any `*.iso` labelled `OMLOADER_LIVE`.
+`VTOY_DEFAULT_IMAGE` (an absolute path; Ventoy also requires it inside the search root) > `omloader/omloader.iso`, `omloader/omloader-*.iso`, `/omloader.iso`, `/ISO/omloader.iso` > any `*.iso` labelled `OMLOADER_LIVE`.
 The first hit wins. The log shows `OMLOADER_STAGE1: iso: <dev> (<fs>, label <l>) <path> via <step>` and, if other partitions hold `omloader*.iso` too,
-`iso: skipped other candidates: …`. Avoid several omloader ISOs on different partitions: only the first is used.
+`iso: skipped other candidates: …`. Avoid several omloader mini ISOs on different partitions: only the first is used.
 
 ## Default image without kernel parameters
 Fully unattended (Ventoy default entry + omloader countdown): see [INSTALL.md, Unattended boot](INSTALL.md#unattended-boot-boot-a-chosen-image-with-no-key-presses).
@@ -82,12 +93,12 @@ The bundle installs `ventoy/ventoy_grub.cfg` (source: `build/config-pkg/ventoy/v
 - Menu: after Enter on the image Ventoy shows "Boot in normal mode / grub2 mode / memdisk"; with `VTOY_SECONDARY_BOOT_MENU: 0` it boots directly in normal mode. Memdisk mode is not supported (UEFI).
 - Ventoy's menu is graphical (VGA) only; the loader's own GRUB menu and the whole boot log are on the serial console and tty.
 - **Secure Boot** is not supported: disable it in the firmware.
-- Limits: the data partition that holds the ISO cannot be unmounted while the loader runs; an ISO on an NTFS partition **is** found: Debian trixie's 6.12 kernel has an `ntfs3` module, but the loader still uses ntfs-3g (FUSE) everywhere, so the initramfs carries `ntfs-3g` + `fuse.ko` (about +1 MB; the FUSE daemon is named `@ntfs-3g` so systemd keeps it alive across switch-root; `make e2e-ntfs`); ISO path with spaces is found by scan only (not passed via `omloader.isofile=`); `omloader-mounts` waits for USB data partitions only when an `omloader.*` flag is on the command line, so `boot.yaml` on a slow USB VTOYDATA may be missed (put it on the Ventoy partition, which stage 1 already mounted).
+- Limits: the data partition that holds the ISO cannot be unmounted while the loader runs; an ISO on an NTFS partition **is** found: stage 1 tries the in-kernel `ntfs3`, then `ntfs` (7.x), and falls back to ntfs-3g (FUSE), so the initramfs carries `ntfs-3g` + `fuse.ko` (about +1 MB; the FUSE daemon is named `@ntfs-3g` so systemd keeps it alive across switch-root; `make e2e-ntfs`); ISO path with spaces is found by scan only (not passed via `omloader.isofile=`); `omloader-mounts` waits for USB data partitions only when an `omloader.*` flag is on the command line, so `boot.yaml` on a slow USB VTOYDATA may be missed (put it on the Ventoy partition, which stage 1 already mounted).
 
 ## Display
 In Ventoy's GRUB2 mode `grub.cfg` does not touch the video mode (no `gfxmode`/`gfxterm`, no resolution submenu): Ventoy drives the display. The Linux console font is still sized to the framebuffer by `omloader-console.service` (see `docs/tui.md`, *Console font and resolution*).
 
-**AMD iGPU (e.g. Ryzen 5600G):** `amdgpu` cannot re-init after kexec (upstream known issue). For VM guests boot the loader from the "safe display" GRUB entry (`nomodeset`), so the guest kernel initialises the GPU once and the display works; the loader TUI then has a fixed lower resolution. Containers use the normal entry. Guest `nomodeset` in `kernel_cmdline_extra` is not needed.
+**AMD iGPU (e.g. Ryzen 5600G):** `amdgpu` cannot re-init after kexec (upstream known issue). For VM guests boot with `nomodeset` (F6 menu: `e` on the entry, append `nomodeset` to the `linux` line; or boot `omloader-mini.iso` from the Ventoy main list and use the "safe display" entry of the ISO's own GRUB menu), so the guest kernel initialises the GPU once and the display works; the loader TUI then has a fixed lower resolution. Containers use the normal entry. Guest `nomodeset` in `kernel_cmdline_extra` is not needed.
 
 ## Console resolution (tty1 / VNC)
 
@@ -96,7 +107,7 @@ bochs video) the kernel's display driver is loaded about 3 s after boot, replace
 1280x800: the screen "drops" when the TUI appears. The default entry keeps the native drivers on purpose (container guests run on the loader kernel and keep
 native GPU drivers, multi-monitor and acceleration). Options:
 
-- Choose the GRUB entry **"OCI Metal Loader - Safe display (nomodeset; use for VM guests on AMD iGPU)"** (it also works from Ventoy's GRUB2 mode menu), or add `nomodeset`
+- In the F6 menu press `e` on the entry and append `nomodeset` to the `linux` line, or (booting `omloader-mini.iso` from the Ventoy main list) choose the ISO's own GRUB entry **"OCI Metal Loader - Safe display (nomodeset; use for VM guests on AMD iGPU)"** (it also works from Ventoy's GRUB2 mode menu), or add `nomodeset`
   to the kernel arguments (`/boot/grub/extra.cfg`: `set omloader_args="nomodeset"`; libvirt: `OML_ARGS=nomodeset test/manual-run.sh start`).
 - Or fix the video mode of the VM (libvirt: `<video><model type='virtio' heads='1'><resolution x='1920' y='1080'/></model></video>`, which `test/manual-run.sh` does).
 - On real hardware the native driver normally chooses the panel's native mode; no action needed.

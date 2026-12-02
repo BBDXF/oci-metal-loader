@@ -17,7 +17,7 @@ import (
 )
 
 const storeUsage = `usage:
-  omloader store create --path FILE [--size 20G] [--label OMLOADER] [--prealloc auto|yes|no] [--force] [-c cfg]
+  omloader store create --path FILE [--size 40G] [--label OMLOADER] [--prealloc auto|yes|no] [--force] [-c cfg]
   omloader store info   --path FILE          (host fs, size, allocated, label, state clean/dirty/errors)
   omloader store check  --path FILE [--release]   (e2fsck -n, offline)
   omloader store grow   --path FILE --size N [--release]   (offline: extend + e2fsck -fp + resize2fs)
@@ -35,7 +35,7 @@ func runStore(args []string, out, errw io.Writer, r boot.Runner) int {
 	fs := flag.NewFlagSet("store "+op, flag.ContinueOnError)
 	fs.SetOutput(errw)
 	path := fs.String("path", "", "store file")
-	size := fs.String("size", "", "size, e.g. 20G")
+	size := fs.String("size", "", "size, e.g. 40G")
 	label := fs.String("label", snapmgr.StoreLabel, "ext4 label")
 	pre := fs.String("prealloc", "", "auto|yes|no (default storage.snapshots.store_file.prealloc)")
 	force := fs.Bool("force", false, "create: replace an existing file")

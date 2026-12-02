@@ -2,10 +2,10 @@
 
 English | [简体中文](INSTALL.zh-CN.md) · [README](../README.md) · [Developer notes](DEVELOPMENT.md)
 
-> **Alpha.** Everything described here was verified in QEMU/OVMF (including Ventoy 1.1.17 booting the ISO). **Nothing has been tested on real hardware yet**;
-> statements about real machines below are marked *(untested on hardware)*. The ISO build in CI has not run end to end at the time of writing either.
+> **Alpha.** Everything described here was verified in QEMU/OVMF (including Ventoy 1.1.17 booting the mini ISO and the F6 menu). **Nothing has been tested on real hardware yet**;
+> statements about real machines below are marked *(untested on hardware)*.
 
-Contents: [1 Requirements](#1-requirements) · [2 Download and verify](#2-download-and-verify) · [3 Put the ISO on a Ventoy stick](#3-put-the-iso-on-a-ventoy-stick) ·
+Contents: [1 Requirements](#1-requirements) · [2 Download and verify](#2-download-and-verify) · [3 Install on a Ventoy stick](#3-install-on-a-ventoy-stick) ·
 [4 First boot](#4-first-boot) · [5 Get images](#5-get-images) · [6 Default account](#6-default-account-and-security) · [7 TUI](#7-the-terminal-ui) · [8 Snapshots](#8-snapshots-workflow) ·
 [9 Configuration reference](#9-configuration-reference) · [10 File and folder layout](#10-file-and-folder-layout) · [11 Kernel command line](#11-kernel-command-line-omloader) ·
 [12 Environment variables](#12-environment-variables) · [13 CLI reference](#13-cli-reference) · [14 Troubleshooting / FAQ](#14-troubleshooting--faq) · [15 Limits](#15-limits)
@@ -15,8 +15,8 @@ Contents: [1 Requirements](#1-requirements) · [2 Download and verify](#2-downlo
 | | |
 |---|---|
 | Machine | x86_64 PC with **UEFI**. Legacy BIOS/CSM boot is not supported. |
-| **Secure Boot** | **Must be turned off** in the firmware. The GRUB and the kernel on the ISO are not signed for Secure Boot. |
-| USB stick/disk | Any size that holds the ISO (~295 MiB) plus your images. LXD VM images are 1–10 GiB each (raw), containers 100–500 MiB; snapshots and data need extra room (a 32 GiB stick is a comfortable start). |
+| **Secure Boot** | **Must be turned off** in the firmware. The GRUB and the kernel in the ISOs are not signed for Secure Boot. |
+| USB stick/disk | Any size that holds the bundle (mini ISO ~290 MB) plus your images. LXD VM images are 1–10 GiB each (raw), containers 100–500 MiB; snapshots and data need extra room (a 32 GiB stick is a comfortable start). |
 | [Ventoy](https://github.com/ventoy/Ventoy) | Install it on the stick first (tested: 1.1.17). omloader is deliberately bound to Ventoy; there is no separate installer. |
 | RAM | The loader runs from RAM (tmpfs overlay over the squashfs). The test VMs used 2 GiB; plan **4 GiB or more**, more when flattening big images. *(untested on hardware)* |
 | Network (optional) | Wired DHCP only (`en*`/`eth*`). Wi-Fi tools are installed but nothing configures them. Needed only to pull images; you can copy images to the stick instead. |
@@ -31,32 +31,73 @@ Download from the [Releases page](https://github.com/BBDXF/oci-metal-loader/rele
 
 Build it yourself instead: `make iso` (podman or docker; [build/README.md](../build/README.md)).
 
-## 3. Put the ISO on a Ventoy stick
+## 3. Install on a Ventoy stick
 
 1. Install Ventoy on the stick (Ventoy2Disk). It creates a large data partition (exFAT by default) and a small `VTOYEFI` partition.
-2. **Install:** extract `omloader-<version>.zip` into the **root** of the data partition (files, no version folder). It creates `omloader/` (`omloader-mini.iso`, `inject/omloader-payload.cpio.gz`, `boot.yaml` (everything commented out), `sources.yaml`, `images/`, `lives/`, `firmware/`), `ventoy/ventoy_grub.cfg` (F6 menu), `ventoy/ventoy.json.example`, `schema/`, `examples/`, `README-FIRST.txt`. It never contains a `ventoy.json`: merge the `.example` into your own by hand (see [ventoy.md](ventoy.md)).
-3. **Upgrade:** overwrite only `omloader/omloader-mini.iso`, `omloader/inject/` and `ventoy/ventoy_grub.cfg` from the new zip. Never touch `omloader/images/`, `store.img` or your `boot.yaml`.
+2. **Install:** extract `omloader-<version>.zip` into the **root** of the data partition (files, no version folder). The zip root *is* the partition root (built by `build/mk-bundle.sh`, `make bundle`). It never contains a `ventoy.json`: merge `ventoy/ventoy.json.example` into your own by hand (never overwrite an existing one, see [ventoy.md](ventoy.md)).
+3. **Optional, a Debian live base:** copy an official Debian 13 live ISO to `omloader/lives/` (any `*.iso` name, no spaces; Debian only). Details and when it makes sense: [README, "Base: omloader-mini.iso vs. a Debian live ISO"](../README.md#best-practices).
+4. Boot the PC from the stick (UEFI, Secure Boot off). In Ventoy's main menu press **F6**: the omloader menu lists `omloader mini (/omloader/omloader-mini.iso)` (the default; boots after 8 s) and one `omloader live: <path>` entry per ISO in `omloader/lives/`. With the `ventoy.json.example` settings (`VTOY_DEFAULT_IMAGE` = `F6>omloader mini (...)`) the F6 menu opens by itself after Ventoy's 5 s timeout. The F6 menu is a Ventoy GRUB menu; the Ventoy main list is untouched.
+5. **Upgrade:** overwrite only `omloader/omloader-mini.iso`, `omloader/inject/` (the payload; always the same version as the mini ISO) and `ventoy/ventoy_grub.cfg` from the new zip. Keep `omloader/images/`, `omloader/store.img`, `omloader/boot.yaml`, `omloader/last-boot` and your `ventoy/ventoy.json`. `omloader/sources.yaml` is yours once edited (overwrite it only to take new built-in mirrors; `schema/` and `examples/` are reference copies, overwrite freely).
 
-4. Boot the PC from the stick (UEFI), pick the ISO. Ventoy offers *normal* and *GRUB2* mode; both work (memdisk mode does not).
+**Layout of the data partition after installing the bundle** (`[zip]` = comes from the bundle, `[you]` = created by you or by the loader):
+
+```text
+<data partition root>             exFAT / NTFS / ext4 / xfs / FAT32; label VTOYDATA preferred; mounted at /mnt/images in the loader
+├── ventoy/
+│   ├── ventoy_grub.cfg           [zip] F6 menu: mini (entry 0, default) + one entry per omloader/lives/*.iso
+│   ├── ventoy.json.example       [zip] merge by hand (VTOY_DEFAULT_IMAGE "F6>omloader mini (/omloader/omloader-mini.iso)", timeout 5, VTOY_SECONDARY_BOOT_MENU 0)
+│   └── ventoy.json               [you] Ventoy's own config (never in the zip)
+├── omloader/                     EVERYTHING of the loader lives here
+│   ├── omloader-mini.iso         [zip] pure base (Debian kernel, drivers, firmware, tools, stage 1; no omloader inside)
+│   ├── inject/
+│   │   └── omloader-payload.cpio.gz   [zip] the omloader payload (binary, units, scripts, TUI, extra tools); REQUIRED, same version as the mini ISO
+│   ├── lives/                    [zip: README.txt] [you] optional Debian live ISOs (*.iso, no spaces in the name)
+│   ├── images/                   [zip: README.txt] IMAGES ROOT
+│   │   └── <name>/               [you] one folder per image: image.yaml + base.raw (lxd-vm) | base.squashfs (lxd-container); init.json after the first-boot dialog
+│   ├── firmware/                 [zip: README.txt] [you] optional extra firmware, same paths as /lib/firmware
+│   ├── boot.yaml                 [zip, everything commented out] global config (section 9)
+│   ├── sources.yaml              [zip] image sources/mirrors (merged over the built-in catalog)
+│   ├── console.conf              [you] optional: font=NAME for the Linux console
+│   ├── last-boot                 [loader] last booted image/snapshot (3 lines), written by the TUI (`boot.remember_last`)
+│   └── store.img                 [loader] ext4 store FILE (label OMLOADER), auto-created at first boot (background, 40G) when no store exists
+├── schema/                       [zip] JSON schemas (omloader, image, sources)
+├── examples/                     [zip] omloader.yaml, ubuntu-24.04/image.yaml
+└── README-FIRST.txt              [zip]
+
+Optional second partition: ext4/xfs/btrfs, label OMLOADER  ── mounted at /mnt/snap in the loader (snapshots, data, cache; see section 10)
+```
+
+Names and paths are fixed by the code: `ventoy_grub.cfg` hard-codes `/omloader/omloader-mini.iso`, `/omloader/inject/omloader-payload.cpio.gz` and `/omloader/lives/*.iso`; the F6 entry title and `VTOY_DEFAULT_IMAGE` must stay identical.
 
 **Where do images, snapshots and config live?** Three options (the loader picks them automatically, see [section 10](#10-file-and-folder-layout)):
 
 | Option | What you do | Notes |
 |---|---|---|
-| A. **Store file** (simplest) | Keep the single Ventoy exFAT/NTFS partition (label it `VTOYDATA`). Put images in `omloader/images/`. Create the store once in the loader: `omloader store create --path /mnt/images/omloader/store.img --size 20G` (or in the TUI Storage tab). | No Linux partition needed. exFAT has no sparse files: the file is fully allocated when created. See [store-file.md](store-file.md). |
-| B. **`OMLOADER` partition** (most robust) | Add an ext4 (xfs/btrfs also accepted) partition labelled `OMLOADER` (e.g. `mkfs.ext4 -L OMLOADER /dev/sdX3`, on the free space after reserving it in Ventoy2Disk *Option → Partition configuration → Preserve some space*) and keep the Ventoy partition as `VTOYDATA`. | One filesystem layer less; a real `OMLOADER` partition always wins over a store file. |
-| C. **Nothing** | Just boot. | Snapshots/cache live in RAM and vanish at poweroff (the loader says `SNAPOK=0`). Fine for trying it out. |
+| A. **Store file** (simplest) | Keep the single Ventoy partition. Put images in `omloader/images/`. Nothing else: at first boot the loader creates `omloader/store.img` in the background (`storage.snapshots.store_file.auto_create`, 40G). Or create it yourself in the loader: `omloader store create --path /mnt/images/omloader/store.img --size 40G` (or the TUI Storage tab). | No Linux partition needed. exFAT has no sparse files: the file is fully allocated. See [store-file.md](store-file.md). |
+| B. **`OMLOADER` partition** (most robust) | Add an ext4 (xfs/btrfs also accepted) partition labelled `OMLOADER` (e.g. `mkfs.ext4 -L OMLOADER /dev/sdX3`, on the free space after reserving it in Ventoy2Disk *Option → Partition configuration → Preserve some space*). | One filesystem layer less; a real `OMLOADER` partition always wins over a store file. |
+| C. **Nothing** | Auto-create disabled/impossible (`auto_create: false`, read-only host, too little space). | Snapshots/cache live in RAM and vanish at poweroff (`SNAPOK=0`). Fine for trying it out. |
 
-**One folder:** everything lives in `omloader/` at the root of the data partition: `omloader/omloader-<ver>.iso`, `boot.yaml`, `sources.yaml`, `images/`, `store.img`. Only `ventoy/ventoy.json` stays outside (it is Ventoy's own).
+**Sizing the `OMLOADER` partition / `store.img`.** Rule of thumb:
+
+`size ≈ (VMs × vm_root_size + snapshot reserve) ÷ (1 − min_free_percent)`, with `vm_root_size` = 20G (default), reserve = 50% of the VM part (more if you keep many snapshots), `min_free_percent` = 10% (the loader refuses to create/boot below it). Containers add what their `upper` dirs grow to (usually hundreds of MB to a few GB each).
+
+| VMs | VM disks (×20G) | + reserve 50% | ÷ 0.9 | Recommended |
+|---|---|---|---|---|
+| 1 | 20G | 30G | 34G | **40G** (minimum realistic: 30G) |
+| 2 | 40G | 60G | 67G | **80G** |
+| 4 | 80G | 120G | 134G | **150G** |
+
+Why: each VM boots from a dm-snapshot whose COW file (`snapshots/<image>/<id>.cow`) can grow up to the grown virtual size (`vm_root_size`); every snapshot/branch keeps its own COW, and data volumes plus the download cache (`cache/`) live in the store too. COW files are sparse on ext4/xfs/btrfs, so 20G per VM is the worst case; light use needs far less. Base images (`base.raw`, `rootfs.squashfs`) live in `omloader/images/` on the *data* partition, not in the store (only with no data partition do they go to the store). `snapshot flatten` writes a new image (up to the grown size, e.g. 20G) into the images folder and `export --raw/--qcow2/--squashfs` writes to the path you give: budget that space on the target, not in the store. The auto-created `store.img` is **40G, enough for about one VM**. Make it bigger before first boot with `storage.snapshots.store_file.size: 80G` in `omloader/boot.yaml`, or create it by hand: `omloader store create --path /mnt/images/omloader/store.img --size 80G` (grow wizard in the TUI Storage tab; see [store-file.md](store-file.md)). On exFAT the file is fully allocated, so it needs that much free space on the stick.
+
 **Which partition is the data partition?** 1. the one named by the kernel flag `omloader.data=LABEL=x|UUID=x|/dev/x`, 2. the partition labelled `VTOYDATA`, 3. otherwise **the partition that holds the ISO file**, whatever its label (e.g. `VHDX`). No relabelling is needed. (On an `OMLOADER` store without a data partition the images folder is `omloader/images/` there.)
-**NTFS** works everywhere, including the partition holding the ISO: stage 1 carries ntfs-3g (FUSE) (the trixie 6.12 kernel has an `ntfs3` module, but the loader uses ntfs-3g (FUSE) everywhere). If Windows left the volume hibernated (Fast Startup) or dirty, it is mounted **read-only** (images stay usable, a store file on it does not).
+**NTFS** works everywhere, including the partition holding the ISO: stage 1 mounts it with the in-kernel driver (`ntfs3`, else `ntfs` on 7.x) and falls back to ntfs-3g (FUSE). If Windows left the volume hibernated (Fast Startup) or dirty, it is mounted **read-only** (images stay usable, a store file on it does not).
 
 ## 4. First boot
 
-Pick the ISO. GRUB shows its menu for 1 s, the Debian-based loader boots (usually under a minute, longer from slow USB) and the **TUI** opens on tty1 and on the serial console. Nothing is booted automatically
-unless you configure it:
+In Ventoy's main menu press **F6** and pick `omloader mini` (or let the 8 s timeout do it). GRUB loop-mounts the ISO and loads kernel + initrd plus the payload (`omloader/inject/omloader-payload.cpio.gz`) as an extra initrd; stage 1 finds the ISO (the F6 entry passes `omloader.isofile=`), the Debian-based loader boots (usually under a minute, longer from slow USB) and the **TUI** opens on tty1 and on the serial console. Nothing is booted automatically unless you configure it.
+A missing payload is an explicit error (the menu prints the path and a fix, or the base boots with a plain root login and no omloader): it is never silently skipped. A **Debian live** entry boots the same way (`boot=live findiso=...`, console only; the Debian desktop is not started) and the payload hook `zz-omloader` copies omloader into the live root. The base is chosen only by the F6 entry you pick: there is no `boot.mode` (or any other `boot.yaml` key) for it.
 
-- **Auto-boot with a countdown** (Ventoy cannot pass kernel parameters): create `omloader/boot.yaml` on the data partition:
+- **Auto-boot with a countdown** (the F6 entries have fixed kernel lines): create `omloader/boot.yaml` on the data partition:
   ```yaml
   boot:
     default_image: ubuntu-noble   # empty/absent = show the TUI; `last` = the image the TUI booted last
@@ -69,38 +110,43 @@ unless you configure it:
 
 ### Unattended boot (boot a chosen image with no key presses)
 
-Two independent countdowns chain together: **Ventoy** picks the ISO, then **omloader** picks the image.
+Two independent countdowns chain together: **Ventoy** opens the F6 menu and boots `omloader mini`, then **omloader** picks the image.
 
-1. **Ventoy side** — `ventoy/ventoy.json` on the data partition (Ventoy's own file, not omloader's; the config zip only ships `ventoy/ventoy.json.example`, so merge it by hand and never overwrite an existing `ventoy.json`):
+1. **Ventoy side**: `ventoy/ventoy.json` on the data partition (Ventoy's own file; the bundle only ships `ventoy/ventoy.json.example`: merge it by hand and never overwrite an existing `ventoy.json`):
    ```json
    {
-     "control": [ { "VTOY_DEFAULT_IMAGE": "/omloader/omloader-mini.iso" }, { "VTOY_MENU_TIMEOUT": "5" } ],
-     "menu_alias": [ { "image": "/omloader/omloader-mini.iso", "alias": "OCI Metal Loader" } ]
+     "control": [
+       { "VTOY_DEFAULT_IMAGE": "F6>omloader mini (/omloader/omloader-mini.iso)" },
+       { "VTOY_MENU_TIMEOUT": "5" },
+       { "VTOY_SECONDARY_BOOT_MENU": "0" }
+     ]
    }
    ```
-   The path must match the **real ISO file name and location** on the partition (case-sensitive, starting with `/`). Ventoy then boots it after 5 s without a key press.
-2. **omloader side** — `omloader/boot.yaml` on the same partition:
+   The text after `F6>` must equal the title of the first entry in `ventoy/ventoy_grub.cfg` exactly (change both together). After 5 s without a key Ventoy opens the F6 menu, which boots the first entry (`omloader mini`) after its own 8 s.
+2. **omloader side**: `omloader/boot.yaml` on the same partition:
    ```yaml
    boot:
      default_image: ubuntu-noble   # or `last` = the image the TUI booted last (needs remember_last, default true)
      default_snapshot: current     # current | base | a snapshot label (label/base = throwaway boot)
      timeout: 10                   # seconds
    ```
-   After the loader is up it prints `Booting 'ubuntu-noble' (current) in N s -- press any key for the menu` and then boots the image.
+   After the loader is up it shows the countdown banner and then boots the image.
 
-**Cancel:** in Ventoy's menu press any key (e.g. arrow keys) within the timeout to stop its countdown and choose entries by hand; during the omloader countdown press **any key** (keyboard or serial console) and the TUI opens instead.
-**Without Ventoy** (or when editing the GRUB entry with `e`) the kernel line can do it: `omloader.image=ubuntu-noble omloader.snapshot=current` boots immediately with no countdown (it wins over `boot.yaml`); `boot.extra_cmdline_flags` lists more flags ([section 11](#11-kernel-command-line-omloader)).
-**Troubleshooting:** *Ventoy shows its menu and waits* → `VTOY_DEFAULT_IMAGE` does not match the ISO path/name (or `ventoy.json` is not in `ventoy/` on the first partition). *Ventoy asks for a boot mode* → choose *normal* (or *GRUB2*) once; memdisk mode does not work for this ISO, see [ventoy.md](ventoy.md). *The TUI opens instead of the image* → `boot.yaml` is not found/invalid (`omloader config validate -c boot.yaml`), `default_image` is empty, `last` has nothing recorded yet, or a key was pressed. Needs a store (section 3) for snapshots to persist. *(Verified in QEMU only; real hardware untested.)*
+**Cancel:** in Ventoy's menu press any key (e.g. arrow keys) within the timeout to stop its countdown; in the F6 menu pick an entry by hand; during the omloader countdown press **any key** (keyboard or serial console) and the TUI opens instead.
+**Kernel flags:** in the F6 menu press `e` on the entry and append e.g. `omloader.image=ubuntu-noble omloader.snapshot=current` to the `linux` line: it boots immediately with no countdown (it wins over `boot.yaml`). `boot.extra_cmdline_flags` lists more flags ([section 11](#11-kernel-command-line-omloader)).
+**Troubleshooting:** *Ventoy shows its menu and waits* → `VTOY_DEFAULT_IMAGE` does not match the F6 entry title exactly (or `ventoy.json` is not in `ventoy/` of the first partition). *F6 shows nothing / no omloader menu* → `ventoy/ventoy_grub.cfg` is missing. *"omloader payload missing" in the F6 menu* → `omloader/inject/omloader-payload.cpio.gz` is missing. *No `omloader live` entry* → no `*.iso` in `omloader/lives/`. *The TUI opens instead of the image* → `boot.yaml` is not found/invalid (`omloader config validate -c boot.yaml`), `default_image` is empty, `last` has nothing recorded yet, or a key was pressed. Needs a store (section 3) for snapshots to persist. Booting `omloader-mini.iso` from Ventoy's main list also works (memdisk mode does not, see [ventoy.md](ventoy.md)): stage 1 then reads the payload file from the partition. *(Verified in QEMU only; real hardware untested.)*
 
 ### How the loader chooses ISO / data partition / config / store
 | What | Order (first match wins) |
 |---|---|
-| ISO | `omloader.live=`/label `OMLOADER_LIVE` > any block device holding `live/live.squashfs` (CD-ROM, `/dev/mapper/*`, disks) > iso-scan: Ventoy-looking partitions first; per partition `omloader.isofile=` > `VTOY_DEFAULT_SEARCH_ROOT` > `VTOY_DEFAULT_IMAGE` > `omloader/omloader*.iso`, `/omloader.iso`, `/ISO/omloader.iso` > any `*.iso` labelled `OMLOADER_LIVE` (see [ventoy.md](ventoy.md)) |
+| Mini ISO (stage 1) | `omloader.live=`/label `OMLOADER_LIVE` > any block device holding `live/live.squashfs` (CD-ROM, `/dev/mapper/*`, disks) > iso-scan: Ventoy-looking partitions first; per partition `omloader.isofile=` (the F6 entry passes `/omloader/omloader-mini.iso`) > `VTOY_DEFAULT_SEARCH_ROOT` > `VTOY_DEFAULT_IMAGE` > `omloader/omloader.iso`, `omloader/omloader-*.iso`, `/omloader.iso`, `/ISO/omloader.iso` > any `*.iso` labelled `OMLOADER_LIVE` (see [ventoy.md](ventoy.md)) |
+| Debian live | not stage 1: the F6 entry boots `omloader/lives/<name>.iso` with live-boot (`findiso=`); the partition holding it is the data partition |
+| Payload | extra initrd from the F6 menu > (mini only) `<data>/omloader/inject/omloader-payload.cpio.gz` read by stage 1 from the partition holding the ISO > error, bare base |
 | Data partition | `omloader.data=` > label `VTOYDATA` > the partition holding the ISO |
 | `boot.yaml` | `omloader/boot.yaml` on the data partition > on the `OMLOADER` partition > on the ISO partition |
 | Store | `OMLOADER`-labelled ext4/xfs/btrfs partition on **any** disk > store file under `omloader/` (see [store-file.md](store-file.md)) > RAM (not persistent) |
 
-Warning: a `VTOYDATA` or `OMLOADER` label on an internal disk is picked up too, and several omloader ISOs on different partitions are ambiguous (the first in the order above is used; check the `OMLOADER_STAGE1: iso:` log line).
+Warning: a `VTOYDATA` or `OMLOADER` label on an internal disk is picked up too, and several omloader mini ISOs on different partitions are ambiguous (the first in the order above is used; check the `OMLOADER_STAGE1: iso:` log line).
 
 ## 5. Get images
 
@@ -124,7 +170,7 @@ Images live in `omloader/images/<name>/` (`image.yaml` + `base.raw` for `lxd-vm`
 
 Desktop environments (which sources have ready desktop VMs, how to add one to a server image): [desktops.md](desktops.md).
 
-**What is inside the ISO:** a Debian stable live base plus the `omloader` binary. See which with `omloader version --long` (reads `/etc/omloader-release`; also shown in the TUI `?` help), or without booting: `omloader-release` and `packages.txt` at the ISO root (the Release also has `omloader-<ver>-packages.txt`).
+**What is inside the ISO:** `omloader-mini.iso` is a pure Debian stable live base (kernel, drivers, firmware, base tools, stage 1); the `omloader` binary, scripts, units and TUI come from the payload `omloader/inject/omloader-payload.cpio.gz`. See which with `omloader version --long` (reads `/etc/omloader-release`; also shown in the TUI `?` help), or without booting: `omloader-release` and `packages.txt` at the ISO root (the Release also has `omloader-<ver>-packages.txt`).
 
 Validate a hand-written config: `omloader config validate -c omloader.yaml -i omloader/images/NAME/image.yaml`; `omloader config show --resolved` shows every value and the layer/line it came from.
 
@@ -209,7 +255,7 @@ Keys marked **reserved** are accepted and validated but nothing in the current c
 | `…store_file.glob` | list | `[/omloader/store.img, /omloader/*.dat, /omloader/*.img, /ventoy/*.dat]` | Patterns inside the host partition, in this order, first match wins; only files whose ext4 label is `OMLOADER` count (`e2label`, or `CreatePersistentImg.sh -l OMLOADER`); Ventoy `vtoycow` files are ignored. |
 | `…store_file.auto_create` | bool | `true` | No OMLOADER partition/file found and host writable → create `omloader/store.img` at boot (skipped when read-only, `omloader.store=off`, or < size+1 GiB free; shrinks to fit if ≥ 4G). |
 | `…store_file.host_match.label` / `.uuid` | string | `""` / `""` | Optionally restrict which data partition may hold the file (empty = the data partition: VTOYDATA, else the one holding the ISO; uuid wins over label; mismatch = no store file search). |
-| `…store_file.size` | size | `20G` | Size of the auto-created store and default of `omloader store create` (not `cache.max_size_gb`, the download cache). |
+| `…store_file.size` | size | `40G` | Size of the auto-created store and default of `omloader store create` (not `cache.max_size_gb`, the download cache). |
 | `…store_file.prealloc` | `auto`\|`yes`\|`no` | `auto` | `auto` = fully allocate on exFAT/vfat (no sparse files), sparse elsewhere. |
 
 **`snapshot`, `verify`**
@@ -235,6 +281,8 @@ Keys marked **reserved** are accepted and validated but nothing in the current c
 | `boot.extra_cmdline_flags` | list | `[]` | `omloader.*` flags without prefix applied as if on the kernel line, e.g. `[poweroff_on_fail=1, experimental=oci]`. |
 | `boot.vm_fix_esp_fstab` | bool | `true` | VM guests: mark the guest's `/boot/efi` fstab entry `nofail` (the ESP is not mapped; avoids a 90 s emergency-mode timeout). |
 | `boot.ui` | `tui`\|`shell` | `tui` | Console when nothing boots automatically. The `omloader.ui=` kernel flag wins. |
+
+There is no `boot.mode`: it was removed (unknown key = error). The base (mini or a Debian live ISO) is chosen in the Ventoy F6 menu, see [section 3](#3-install-on-a-ventoy-stick).
 
 **`data`, `devices`** — all **reserved** (accepted, validated, not acted on today; data volumes are declared per image, see 9.3):
 `data.default_backend` (`dir`; one of `dir ext4-file partition disk network`), `data.default_vm_backend` (`ext4-file`), `data.default_location` (`/OMLOADER/data`), `data.auto_home_volume` (`true`),
@@ -281,7 +329,7 @@ Examples: [`examples/omloader.yaml`](../examples/omloader.yaml) and the shipped 
 ### 9.2 `sources.yaml`
 
 Defines where images come from. Built in: `lxc-images` (images.linuxcontainers.org with mirrors TUNA, NJU, USTC, CERNET...), `lxd-images`, `ubuntu-releases`, `ubuntu-daily`, `dockerhub` (experimental).
-Put your own copy at `<VTOYDATA>/omloader/sources.yaml`; it is merged on top of the built-in one (later files win; `enabled: false` switches a source off). Only `sources` and `default_source` are allowed at top level.
+The bundle ships `<data>/omloader/sources.yaml` (edit it in place); it is merged on top of the built-in one (later files win; `enabled: false` switches a source off). Only `sources` and `default_source` are allowed at top level.
 Full format, merge rules and the verified mirror list: [sources.md](sources.md).
 
 ### 9.3 `image.yaml` (per-image config)
@@ -343,7 +391,7 @@ guest_defaults:
 
 ### 9.5 VM root size (`vm_root_size`)
 
-An `lxd-vm` guest's root is a dm-snapshot as large as the image's disk (e.g. Ubuntu desktop: 4G, ~full). At boot the loader extends the snapshot origin (the base file is never modified; the COW stays sparse) to `vm_root_size` (default `20G`), moves the GPT backup header, grows the last partition and, for ext4, runs `e2fsck -fp` + `resize2fs`. Set in `guest_defaults.vm_root_size` or per image in `image.yaml` (`vm_root_size:`, wins). `0`/`off`/`keep` = unchanged; a base already >= the size is left alone. Containers are not affected.
+An `lxd-vm` guest's root is a dm-snapshot as large as the image's disk (e.g. Ubuntu desktop: 4G, ~full). At boot the loader extends the snapshot origin (the base file is never modified; the COW stays sparse) to `vm_root_size` (default `20G`), moves the GPT backup header, grows the last partition and, for ext4 runs `e2fsck -fp` + `resize2fs` (xfs: `xfs_growfs`, btrfs: `btrfs filesystem resize`; MBR logical partitions are skipped with a warning). Set in `guest_defaults.vm_root_size` or per image in `image.yaml` (`vm_root_size:`, wins). `0`/`off`/`keep` = unchanged; a base already >= the size is left alone. Containers are not affected.
 
 Limits: the root partition must be the last one and a primary partition (GPT, or MBR/dos primary 1-4; extended containers and logical partitions are skipped with a warning). Filesystems: ext2/3/4 (`e2fsck` + `resize2fs`), xfs (mounted temporarily read-write in the loader, `xfs_growfs`) and btrfs (`btrfs filesystem resize max`); any other fs: the partition is extended but the fs is not (warning). Any failure only warns and boots unchanged. Do not switch to `off` on an image whose snapshots were already booted grown (the fs would exceed the device). The size is only virtual; real space is used as the guest writes (COW in the store).
 
@@ -378,30 +426,22 @@ oci-metal-loader/
 ├── configs/        defaults.yaml, sources.yaml   (embedded into the binary)
 ├── schema/         omloader / image / sources JSON schemas
 ├── examples/       omloader.yaml, ubuntu-24.04/image.yaml
-├── build/          Containerfile, build-iso.sh, mk-iso-inner.sh, stage1-init, grub.cfg, base/rootfs/ + payload/rootfs/ (units, scripts)
+├── build/          Containerfile, build-iso.sh, mk-iso-inner.sh, stage1-init, grub.cfg, base/rootfs/ + payload/rootfs/ (units, scripts), mk-bundle.sh, config-pkg/ (bundle skeleton: ventoy_grub.cfg, boot.yaml, ...)
 ├── test/           QEMU end-to-end suites and fixtures
 ├── docs/           this guide, ventoy.md, store-file.md, sources.md, tui.md, DEVELOPMENT.md
 └── .github/workflows/   ci.yml, release.yml
 ```
 
-**On the Ventoy stick** (what you create):
+**On the Ventoy stick** (what the bundle and the loader create): the full annotated tree of the Ventoy data partition is in [section 3](#3-install-on-a-ventoy-stick). In short:
 
-```
-Data partition (exFAT/NTFS/…; label VTOYDATA preferred, else the partition holding the ISO)  ── mounted at /mnt/images in the loader
-├── ventoy/ventoy.json            optional Ventoy menu config (Ventoy's own file; merge from ventoy.json.example in the config zip)
-└── omloader/                     EVERYTHING of the loader
-    ├── omloader-0.1.0.iso        the loader (any name/path; found by scanning)
-    ├── images/                   IMAGES ROOT (images_root)
-    │   ├── ubuntu-noble/         one folder per image
-    │   │   ├── image.yaml
-    │   │   └── base.raw          (lxd-vm)  |  base.squashfs (lxd-container)
-    │   └── debian-bookworm/ …
-    ├── boot.yaml                 global config (auto-boot, guest_defaults, network, …)
-    ├── sources.yaml              your sources/mirrors (merged over the built-in catalog)
-    ├── console.conf              optional: font=NAME for the Linux console
-    └── store.img                 ext4 store FILE (label OMLOADER); auto-created at first boot (size 20G) if absent; also *.dat/*.img (option A)
+```text
+Data partition (label VTOYDATA preferred, else the partition holding the ISO)  ── /mnt/images in the loader
+├── ventoy/        ventoy_grub.cfg (F6 menu), ventoy.json.example, your ventoy.json
+├── omloader/      omloader-mini.iso, inject/omloader-payload.cpio.gz, lives/, images/<name>/, firmware/,
+│                  boot.yaml, sources.yaml, console.conf, last-boot, store.img
+└── schema/  examples/  README-FIRST.txt
 
-OMLOADER partition (ext4/xfs/btrfs, optional)  ── mounted at /mnt/snap
+OMLOADER partition (ext4/xfs/btrfs, optional)  ── /mnt/snap in the loader
 ```
 
 **The store** (`/mnt/snap`, either the `OMLOADER` partition or the store file):
@@ -427,7 +467,7 @@ OMLOADER partition (ext4/xfs/btrfs, optional)  ── mounted at /mnt/snap
 /run/omloader/{env,ui,uicfg,medium.env}  runtime state: IMAGES_ROOT, SNAPDEV, SNAPOK, STOREFILE, chosen config file, ISO host mount
 /mnt/images  /mnt/snap                 mount points of VTOYDATA and the store
 ISO: /boot/{vmlinuz,initrd.img,grub/grub.cfg,efiboot.img}  /live/{live.squashfs,omloader.squashfs}   volume label OMLOADER_LIVE
-The ISO is a pure base; the omloader payload (`make payload` -> `<data>/omloader/inject/omloader-payload.cpio.gz`, Ventoy F6 menu, Debian live only) adds omloader: see docs/ventoy.md.
+The ISO is a pure base; the omloader payload (`make payload` -> `<data>/omloader/inject/omloader-payload.cpio.gz`, loaded by the Ventoy F6 menu for mini and Debian live; mini can also read it from the partition) adds omloader: see docs/ventoy.md.
 ```
 
 Config lookup order for the loader's boot decisions (first existing, valid file): `/mnt/images/omloader/boot.yaml`, `/mnt/snap/omloader/boot.yaml`, `<ISO host partition>/omloader/boot.yaml`.
@@ -435,7 +475,7 @@ Cache location: `/mnt/snap/cache` (RAM-only without a store). Layers of `sources
 
 ## 11. Kernel command line (`omloader.*`)
 
-Ventoy cannot pass kernel parameters; use `boot.yaml` (`boot.extra_cmdline_flags`) instead. When the loader's own GRUB runs (stick without Ventoy, or editing the entry with `e`), put flags in the kernel line or in `/boot/grub/extra.cfg` (`set omloader_args="..."`).
+Ventoy's own menu cannot pass kernel parameters; use `boot.yaml` (`boot.extra_cmdline_flags`) instead, or press `e` on an F6 menu entry and append flags to its `linux` line. When the ISO's own GRUB menu runs (booting `omloader-mini.iso` from Ventoy's main list), flags can also go in `/boot/grub/extra.cfg` (`set omloader_args="..."`).
 
 | Flag | Meaning |
 |---|---|
@@ -447,9 +487,9 @@ Ventoy cannot pass kernel parameters; use `boot.yaml` (`boot.extra_cmdline_flags
 | `omloader.experimental=off\|oci` | `off` switches the experimental (default-on) OCI support off; `oci` forces it on (same as `OML_EXPERIMENTAL`). |
 | `omloader.store=off` | Do not attach a store file (maintenance: offline check/grow). |
 | `omloader.font=NAME\|auto\|default` | Linux console font ([tui.md](tui.md)). |
-| `omloader.gfx=WxH\|off` | GRUB video mode (via `omloader_args`; not under Ventoy GRUB2 mode). |
+| `omloader.gfx=WxH\|off` | GRUB video mode (via `omloader_args` of the ISO's own GRUB menu; not in the F6 menu or under Ventoy GRUB2 mode). |
 | `omloader.data=LABEL=x\|UUID=x\|/dev/x` | Data partition override (default: label `VTOYDATA`, else the partition holding the ISO). |
-| `omloader.live=/dev/X`, `omloader.isofile=/path.iso`, `omloader.isodev=LABEL=…\|UUID=…\|/dev/…` | Stage 1: pin the live medium / the ISO file location. |
+| `omloader.live=/dev/X`, `omloader.isofile=/path.iso`, `omloader.isodev=LABEL=…\|UUID=…\|/dev/…` | Stage 1: pin the live medium / the ISO file location (the F6 mini entry sets `omloader.isofile=/omloader/omloader-mini.iso`). |
 | `omloader.selftest=1`, `omloader.hook=1`, `omloader.marker=NAME` | Test helpers (mount check + poweroff; run `hook.sh` from an `OMLSTAGE` disk; marker for the test guests). |
 
 The loader's own kernel line is `console=tty0 console=ttyS0,115200 loglevel=4 systemd.show_status=auto`.
@@ -519,16 +559,16 @@ Store file commands: see [store-file.md](store-file.md). `omloader version` prin
 
 ## 14. Troubleshooting / FAQ
 
-- **Black screen / no menu after choosing the ISO.** Secure Boot is probably on: disable it. Try Ventoy's other boot mode (normal ↔ GRUB2). Ventoy's menu is VGA only; the loader's GRUB and boot log also go to the serial console
+- **Black screen / no menu after choosing the omloader entry.** Secure Boot is probably on: disable it. Ventoy's menu is VGA only; the loader's boot log also goes to the serial console
   (`console=ttyS0,115200`). The framebuffer console picks a font to fit the resolution (`omloader.font=`, `console.conf`). *Real-hardware behaviour is untested.*
-- **AMD iGPU machine (e.g. Ryzen 5600G): the VM screen stays black after kexec.** `amdgpu` cannot re-initialise the GPU after kexec (known upstream issue). For VM guests boot the loader from the GRUB entry "safe display" (`nomodeset`): `amdgpu` never touches the GPU in the loader, so the guest kernel initialises it once and the display works. Cost: the loader TUI runs at a fixed lower resolution. Containers / Docker-OCI images use the normal entry. `nomodeset` in the guest's `kernel_cmdline_extra` is not needed.
-- **"live medium not found" / rescue shell in stage 1.** The loader could not find its ISO: the ISO may be on exFAT, NTFS, ext4, xfs or FAT32, at `/omloader.iso`, `/omloader/` or `/ISO/`, or pin it with `omloader.isofile=`.
-- **The console resolution drops after boot in a VM (e.g. 1920x1080 -> 1280x800).** The VM's display driver replaced the firmware framebuffer. Choose the GRUB entry "safe display" (`nomodeset`), or set a fixed video mode in the VM; on real hardware the native driver picks the mode. Details: [ventoy.md](ventoy.md#console-resolution-tty1--vnc).
-- **GPU init error / black screen (e.g. `fatal error during GPU init` on AMD).** The ISO bundles amdgpu (`firmware-amd-graphics`), Intel i915 GuC/HuC (`firmware-intel-graphics`), bnx2/bnx2x NIC, Realtek and misc firmware in the live rootfs; NVIDIA uses the free nouveau/efifb without extra blobs. Workaround: pick the GRUB entry "safe display (nomodeset)", or add `nomodeset` / `amdgpu.modeset=0` to the kernel line. The console keeps working on the firmware framebuffer. To report: open the shell (`S`) and send `dmesg | grep -i -E 'amdgpu|firmware'`.
+- **AMD iGPU machine (e.g. Ryzen 5600G): the VM screen stays black after kexec.** `amdgpu` cannot re-initialise the GPU after kexec (known upstream issue). For VM guests boot with `nomodeset`: in the F6 menu press `e` on the entry and append `nomodeset` to the `linux` line (or boot `omloader-mini.iso` from Ventoy's main list and pick "Safe display" in its GRUB menu): `amdgpu` never touches the GPU in the loader, so the guest kernel initialises it once and the display works. Cost: the loader TUI runs at a fixed lower resolution. Containers / Docker-OCI images use the normal entry. `nomodeset` in the guest's `kernel_cmdline_extra` is not needed.
+- **"live medium not found" / rescue shell in stage 1.** The loader could not find its ISO: it may be on exFAT, NTFS, ext4, xfs or FAT32, normally at `/omloader/omloader-mini.iso`; boot through the F6 menu (it pins the path with `omloader.isofile=`) or pin it yourself.
+- **The console resolution drops after boot in a VM (e.g. 1920x1080 -> 1280x800).** The VM's display driver replaced the firmware framebuffer. Boot with `nomodeset` (see the AMD item above), or set a fixed video mode in the VM; on real hardware the native driver picks the mode. Details: [ventoy.md](ventoy.md#console-resolution-tty1--vnc).
+- **GPU init error / black screen (e.g. `fatal error during GPU init` on AMD).** The ISO bundles amdgpu (`firmware-amd-graphics`), Intel i915 GuC/HuC (`firmware-intel-graphics`), bnx2/bnx2x NIC, Realtek and misc firmware in the live rootfs; NVIDIA uses the free nouveau/efifb without extra blobs. Workaround: add `nomodeset` / `amdgpu.modeset=0` to the kernel line (F6 menu: `e` on the entry; or the "Safe display" entry of the ISO's own GRUB menu). The console keeps working on the firmware framebuffer. To report: open the shell (`S`) and send `dmesg | grep -i -E 'amdgpu|firmware'`.
 - **Secure Boot.** Not supported (no signed shim/kernel). Disable it in the firmware setup.
-- **NTFS.** The loader does not use the kernel `ntfs3` (the trixie kernel has the module); NTFS partitions (also the one holding the ISO) are mounted with ntfs-3g (FUSE, built into stage 1). If Windows left the volume hibernated (Fast Startup) or dirty, it is mounted **read-only**: images are readable, but a store file on it is not usable (snapshots stay in RAM). Fully shut Windows down (`shutdown /s /t 0`) or run `chkdsk`.
+- **NTFS.** NTFS partitions (also the one holding the ISO) are mounted by stage 1 with the in-kernel driver (`ntfs3`, else `ntfs`), falling back to ntfs-3g (FUSE). If Windows left the volume hibernated (Fast Startup) or dirty, it is mounted **read-only**: images are readable, but a store file on it is not usable (snapshots stay in RAM). Fully shut Windows down (`shutdown /s /t 0`) or run `chkdsk`.
 - **exFAT and sparse files.** exFAT cannot create sparse files, so `store create` and `ext4-file` data volumes allocate their whole size immediately (slow for 20G+); vfat files are limited to < 4 GiB. Pick a smaller `--size`, or use an `OMLOADER` ext4 partition.
-- **Snapshots vanish at poweroff.** No store was found (`SNAPOK=0` in the log): create a store file or an `OMLOADER` partition ([section 3](#3-put-the-iso-on-a-ventoy-stick)).
+- **Snapshots vanish at poweroff.** No store was found (`SNAPOK=0` in the log): create a store file or an `OMLOADER` partition ([section 3](#3-install-on-a-ventoy-stick)).
 - **VM guest: `update-grub`/ESP errors.** The guest's `/boot/efi` is deliberately not mounted (`boot.vm_fix_esp_fstab`): the guest is started by `kexec` and never uses the ESP; tools that write there have nothing to write to.
 - **A VM image does not boot / "no ext4/xfs root partition".** Supported: UEFI/GPT disk, ext4 or xfs root with the kernel and initrd under `/boot` (set `kernel.path`/`kernel.initrd`, `kernel.root_partition`); no LVM/LUKS root; verified only on Debian-style (initramfs-tools) guests.
 - **Pull is slow or fails.** Use a mirror: `omloader source test`, `omloader pull … --mirror auto`, `mirror_policy.region_preset: cn`, or set `network.proxy`. Details in [sources.md](sources.md). `--offline` uses only the cache.
@@ -545,4 +585,4 @@ Docker/OCI images are EXPERIMENTAL (on by default; need systemd-or-shell images,
 
 ### FAQ: the TUI says "store RAM only"
 
-When the TUI opens in this state it shows a one-time "RAM mode" popup (Enter or Esc closes it; not shown during an auto-boot countdown). Snapshots are then in RAM and lost at power-off. Precedence: `OMLOADER` partition > store file (`omloader/store.img`, `omloader/*.dat|*.img`, `ventoy/*.dat`, ext4 label must be `OMLOADER`) > RAM. By default the loader auto-creates `omloader/store.img` (`storage.snapshots.store_file.size`, 20G) on first boot, in the background (TUI is not delayed; snapshots are RAM-only until the next boot; booting an image cancels it). It does not when: the host is read-only (NTFS from Windows fast startup/hibernation → shut down fully), free space is < 4G + 1G, `auto_create: false`, or `omloader.store=off`. See the Storage page / loader log for the reason; details in [store-file.md](store-file.md).
+When the TUI opens in this state it shows a one-time "RAM mode" popup (Enter or Esc closes it; not shown during an auto-boot countdown). Snapshots are then in RAM and lost at power-off. Precedence: `OMLOADER` partition > store file (`omloader/store.img`, `omloader/*.dat|*.img`, `ventoy/*.dat`, ext4 label must be `OMLOADER`) > RAM. By default the loader auto-creates `omloader/store.img` (`storage.snapshots.store_file.size`, 40G) on first boot, in the background (TUI is not delayed; snapshots are RAM-only until the next boot; booting an image cancels it). It does not when: the host is read-only (NTFS from Windows fast startup/hibernation → shut down fully), free space is < 4G + 1G, `auto_create: false`, or `omloader.store=off`. See the Storage page / loader log for the reason; details in [store-file.md](store-file.md).

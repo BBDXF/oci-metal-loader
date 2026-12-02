@@ -2,10 +2,9 @@
 
 [English](INSTALL.md) | 简体中文 · [README](../README.zh-CN.md) · [开发文档（英文）](DEVELOPMENT.md)
 
-> **Alpha 阶段。** 这里描述的内容均在 QEMU/OVMF 中验证过（包括 Ventoy 1.1.17 启动该 ISO）。**尚未在真机上测试**；涉及真机的说法都标注了 *(真机未测试)*。
-> 截至目前，GitHub Actions 上的 ISO 构建也还没有完整跑通过。
+> **Alpha 阶段。** 这里描述的内容均在 QEMU/OVMF 中验证过（包括 Ventoy 1.1.17 启动 mini ISO 与 F6 菜单）。**尚未在真机上测试**；涉及真机的说法都标注了 *(真机未测试)*。
 
-目录：[1 需求](#1-需求) · [2 下载与校验](#2-下载与校验) · [3 把 ISO 放到 Ventoy 盘](#3-把-iso-放到-ventoy-盘) · [4 首次启动](#4-首次启动) · [5 获取镜像](#5-获取镜像) ·
+目录：[1 需求](#1-需求) · [2 下载与校验](#2-下载与校验) · [3 安装到 Ventoy 盘](#3-安装到-ventoy-盘) · [4 首次启动](#4-首次启动) · [5 获取镜像](#5-获取镜像) ·
 [6 默认账号与安全](#6-默认账号与安全) · [7 终端界面 TUI](#7-终端界面-tui) · [8 快照流程](#8-快照流程) · [9 配置参考](#9-配置参考) · [10 文件与目录布局](#10-文件与目录布局) ·
 [11 内核命令行参数](#11-内核命令行参数omloader) · [12 环境变量](#12-环境变量) · [13 命令行参考](#13-命令行参考) · [14 故障排查 / FAQ](#14-故障排查--faq) · [15 限制](#15-限制)
 
@@ -15,7 +14,7 @@
 |---|---|
 | 机器 | 支持 **UEFI** 的 x86_64 电脑。不支持传统 BIOS/CSM 启动。 |
 | **Secure Boot（安全启动）** | **必须在固件里关闭。** ISO 里的 GRUB 和内核没有 Secure Boot 签名。 |
-| U 盘/移动硬盘 | 能放下 ISO（约 295 MiB）加上你的镜像即可。LXD VM 镜像每个 1–10 GiB（raw），容器镜像 100–500 MiB；快照和数据还需要额外空间（建议从 32 GiB 起步）。 |
+| U 盘/移动硬盘 | 能放下压缩包（mini ISO 约 290 MB）加上你的镜像即可。LXD VM 镜像每个 1–10 GiB（raw），容器镜像 100–500 MiB；快照和数据还需要额外空间（建议从 32 GiB 起步）。 |
 | [Ventoy](https://github.com/ventoy/Ventoy) | 先在盘上安装（测试版本 1.1.17）。omloader 刻意绑定 Ventoy，没有单独的安装器。 |
 | 内存 | 加载器运行在内存里（squashfs 之上的 tmpfs overlay）。测试虚拟机用 2 GiB；建议 **4 GiB 或更多**，展平（flatten）大镜像时需要更多。*(真机未测试)* |
 | 网络（可选） | 仅支持有线 DHCP（`en*`/`eth*`）。已安装 Wi-Fi 工具但没有配置。只有在线拉取镜像才需要网络，也可以直接把镜像拷到盘里。 |
@@ -30,77 +29,122 @@
 
 也可以自己构建：`make iso`（podman 或 docker，见 [build/README.md](../build/README.md)）。
 
-## 3. 把 ISO 放到 Ventoy 盘
+## 3. 安装到 Ventoy 盘
 
 1. 用 Ventoy2Disk 在盘上安装 Ventoy，它会建立一个大的数据分区（默认 exFAT）和一个很小的 `VTOYEFI` 分区。
-2. **安装：** 把 `omloader-<版本>.zip` 解压到数据分区的**根目录**（直接是文件，没有版本号目录）。会生成 `omloader/`（`omloader-mini.iso`、`inject/omloader-payload.cpio.gz`、全部已注释的 `boot.yaml`、`sources.yaml`、`images/`、`lives/`、`firmware/`）、`ventoy/ventoy_grub.cfg`（F6 菜单）、`ventoy/ventoy.json.example`、`schema/`、`examples/`、`README-FIRST.txt`。包里不含 `ventoy.json`：请手工合并 `.example`（见 [ventoy.md](ventoy.md)）。
-3. **升级：** 只用新压缩包覆盖 `omloader/omloader-mini.iso`、`omloader/inject/`、`ventoy/ventoy_grub.cfg`。不要动 `omloader/images/`、`store.img`、`boot.yaml`。
+2. **安装：** 把 `omloader-<版本>.zip` 解压到数据分区的**根目录**（直接是文件，没有版本号目录）。压缩包根目录 = 分区根目录（由 `build/mk-bundle.sh`、`make bundle` 生成）。压缩包里没有 `ventoy.json`：请把 `ventoy/ventoy.json.example` 手工合并进你自己的（不要覆盖已有文件，见 [ventoy.md](ventoy.md)）。
+3. **可选，Debian live 底座：** 把官方 Debian 13 live ISO 拷到 `omloader/lives/`（文件名任意 `*.iso`，不含空格；仅支持 Debian）。何时值得用：见 [README「底座：omloader-mini.iso 与 Debian live ISO」](../README.zh-CN.md)。
+4. 从盘启动电脑（UEFI，关闭 Secure Boot）。在 Ventoy 主菜单按 **F6**：omloader 菜单第一项 `omloader mini (/omloader/omloader-mini.iso)`（默认，8 秒后自动启动），之后每个 `omloader/lives/*.iso` 一项 `omloader live: <路径>`。使用 `ventoy.json.example` 的设置（`VTOY_DEFAULT_IMAGE` = `F6>omloader mini (...)`）时，Ventoy 的 5 秒超时后会自动打开 F6 菜单。F6 菜单是 Ventoy 的 GRUB 菜单，Ventoy 主列表不受影响。
+5. **升级：** 只用新压缩包覆盖 `omloader/omloader-mini.iso`、`omloader/inject/`（payload，版本必须与 mini ISO 一致）和 `ventoy/ventoy_grub.cfg`。保留 `omloader/images/`、`omloader/store.img`、`omloader/boot.yaml`、`omloader/last-boot` 以及你的 `ventoy/ventoy.json`。`omloader/sources.yaml` 改过之后就是你的（只在想获取新的内置镜像站时才覆盖）；`schema/`、`examples/` 只是参考副本，可随意覆盖。
 
-4. 从盘启动电脑（UEFI），选择该 ISO。Ventoy 会提供 *normal* 与 *GRUB2* 两种模式，都可用（不支持 memdisk 模式）。
+**安装压缩包后数据分区的布局**（`[zip]` = 来自压缩包，`[你]` = 由你或加载器创建）：
+
+```text
+<数据分区根目录>                   exFAT / NTFS / ext4 / xfs / FAT32；优先卷标 VTOYDATA；在加载器里挂载到 /mnt/images
+├── ventoy/
+│   ├── ventoy_grub.cfg           [zip] F6 菜单：mini（第 0 项，默认）+ 每个 omloader/lives/*.iso 一项
+│   ├── ventoy.json.example       [zip] 手工合并（VTOY_DEFAULT_IMAGE "F6>omloader mini (/omloader/omloader-mini.iso)"、超时 5、VTOY_SECONDARY_BOOT_MENU 0）
+│   └── ventoy.json               [你] Ventoy 自己的配置（压缩包里没有）
+├── omloader/                     加载器的一切都在这里
+│   ├── omloader-mini.iso         [zip] 纯基础系统（Debian 内核、驱动、固件、工具、stage 1；里面没有 omloader）
+│   ├── inject/
+│   │   └── omloader-payload.cpio.gz   [zip] omloader payload（二进制、unit、脚本、TUI、附加工具）；必需，版本与 mini ISO 一致
+│   ├── lives/                    [zip: README.txt] [你] 可选的 Debian live ISO（*.iso，文件名不含空格）
+│   ├── images/                   [zip: README.txt] 镜像根目录
+│   │   └── <名称>/               [你] 每个镜像一个目录：image.yaml + base.raw（lxd-vm）| base.squashfs（lxd-container）；首次启动对话框后会有 init.json
+│   ├── firmware/                 [zip: README.txt] [你] 可选的额外固件，路径同 /lib/firmware
+│   ├── boot.yaml                 [zip，全部已注释] 全局配置（第 9 节）
+│   ├── sources.yaml              [zip] 镜像源/镜像站（合并到内置目录之上）
+│   ├── console.conf              [你] 可选：font=NAME，指定 Linux 控制台字体
+│   ├── last-boot                 [加载器] 上次启动的镜像/快照（3 行），由 TUI 写入（`boot.remember_last`）
+│   └── store.img                 [加载器] ext4 存储文件（卷标 OMLOADER）；没有存储时首次启动在后台自动创建（40G）
+├── schema/                       [zip] JSON schema（omloader、image、sources）
+├── examples/                     [zip] omloader.yaml、ubuntu-24.04/image.yaml
+└── README-FIRST.txt              [zip]
+
+可选的第二个分区：ext4/xfs/btrfs，卷标 OMLOADER  ── 在加载器里挂载到 /mnt/snap（快照、数据、缓存；见第 10 节）
+```
+
+名称与路径由代码固定：`ventoy_grub.cfg` 写死了 `/omloader/omloader-mini.iso`、`/omloader/inject/omloader-payload.cpio.gz`、`/omloader/lives/*.iso`；F6 第一项的标题必须与 `VTOY_DEFAULT_IMAGE` 完全一致。
 
 **镜像、快照和配置放在哪？** 三种方式（加载器会自动识别，见[第 10 节](#10-文件与目录布局)）：
 
 | 方式 | 做法 | 说明 |
 |---|---|---|
-| A. **存储文件**（最简单） | 保留 Ventoy 的单个 exFAT/NTFS 分区（卷标改为 `VTOYDATA`），镜像放进 `omloader/images/`。在加载器里创建一次存储：`omloader store create --path /mnt/images/omloader/store.img --size 20G`（或在 TUI 的 Storage 页）。 | 不需要 Linux 分区。exFAT 不支持稀疏文件：创建时会占满整个大小。见 [store-file.md](store-file.md)。 |
-| B. **`OMLOADER` 分区**（最稳） | 增加一个卷标为 `OMLOADER` 的 ext4（也接受 xfs/btrfs）分区（如 `mkfs.ext4 -L OMLOADER /dev/sdX3`；可在 Ventoy2Disk 的 *选项 → 分区设置 → 保留空间* 里预留），Ventoy 分区保持 `VTOYDATA`。 | 少一层文件系统；真正的 `OMLOADER` 分区总是优先于存储文件。 |
-| C. **都不要** | 直接启动。 | 快照/缓存只在内存里，关机即丢（日志里会显示 `SNAPOK=0`）。适合试用。 |
+| A. **存储文件**（最简单） | 保留 Ventoy 的单个分区，镜像放进 `omloader/images/`。其余什么都不用做：首次启动时加载器会在后台自动创建 `omloader/store.img`（`storage.snapshots.store_file.auto_create`，20G）。也可在加载器里手工创建：`omloader store create --path /mnt/images/omloader/store.img --size 40G`（或 TUI 的 Storage 页）。 | 不需要 Linux 分区。exFAT 不支持稀疏文件，文件会被完整分配。见 [store-file.md](store-file.md)。 |
+| B. **`OMLOADER` 分区**（最稳） | 增加一个卷标为 `OMLOADER` 的 ext4（也接受 xfs/btrfs）分区（如 `mkfs.ext4 -L OMLOADER /dev/sdX3`；可在 Ventoy2Disk 的 *选项 → 分区设置 → 保留空间* 里预留）。 | 少一层文件系统；真正的 `OMLOADER` 分区总是优先于存储文件。 |
+| C. **都不要** | 自动创建被禁用/无法进行（`auto_create: false`、宿主只读、空间不足）。 | 快照/缓存只在内存里，关机即丢（日志里会显示 `SNAPOK=0`）。适合试用。 |
 
-**唯一的文件夹：** 一切都在数据分区根目录的 `omloader/` 里：`omloader/omloader-<版本>.iso`、`boot.yaml`、`sources.yaml`、`images/`、`store.img`。只有 `ventoy/ventoy.json` 在外面（它是 Ventoy 自己的文件）。
+**OMLOADER 分区 / `store.img` 容量建议。** 经验公式：
+
+`大小 ≈ (虚拟机数量 × vm_root_size + 快照预留) ÷ (1 − min_free_percent)`；`vm_root_size` 默认 20G，快照预留取虚拟机部分的 50%（快照很多时再加），`min_free_percent` 默认 10%（低于它加载器会拒绝创建/启动）。容器另加其 `upper` 目录的增长量（通常几百 MB 到几 GB）。
+
+| 虚拟机数 | 虚拟机盘（×20G） | + 50% 预留 | ÷ 0.9 | 推荐值 |
+|---|---|---|---|---|
+| 1 | 20G | 30G | 34G | **40G**（实际最低 30G） |
+| 2 | 40G | 60G | 67G | **80G** |
+| 4 | 80G | 120G | 134G | **150G** |
+
+原因：每台虚拟机用 dm-snapshot，其 COW 文件（`snapshots/<image>/<id>.cow`）最大可长到扩容后的虚拟大小（`vm_root_size`）；每个快照/分支各有一份 COW；数据卷和下载缓存（`cache/`）也在存储里。COW 在 ext4/xfs/btrfs 上是稀疏文件，所以每台 20G 是最坏情况，轻度使用远小于此。基础镜像（`base.raw`、`rootfs.squashfs`）放在**数据分区**的 `omloader/images/`，不占存储（仅在没有数据分区时才放进存储）。`snapshot flatten` 会把新镜像（最大为扩容后大小，如 20G）写进 images 目录，`export --raw/--qcow2/--squashfs` 写到你指定的路径：请在目标位置预留空间，而不是存储里。自动创建的 `store.img` 默认 **40G，够约 1 台虚拟机**。首次启动前可在 `omloader/boot.yaml` 设 `storage.snapshots.store_file.size: 80G`，或手工创建：`omloader store create --path /mnt/images/omloader/store.img --size 80G`（TUI Storage 页有扩容向导，见 [store-file.md](store-file.md)）。exFAT 上文件会被完整分配，需要 U 盘有同样多的剩余空间。
+
 **哪个分区是数据分区？** 1. 内核参数 `omloader.data=LABEL=x|UUID=x|/dev/x` 指定的分区；2. 卷标为 `VTOYDATA` 的分区；3. 否则就是**存放 ISO 文件的那个分区**，不管卷标是什么（例如 `VHDX`），无需改名。
-**NTFS** 处处可用，包括存放 ISO 的分区：第一阶段自带 ntfs-3g（FUSE），因为加载器所用的 Debian trixie 6.12 内核不使用 `ntfs3`（一律走 ntfs-3g）。若 Windows 让卷处于休眠（快速启动）或脏状态，则以**只读**挂载（镜像可用，其上的存储文件不可用）。
+**NTFS** 处处可用，包括存放 ISO 的分区：第一阶段优先用内核驱动（`ntfs3`，否则 7.x 的 `ntfs`），失败再回退 ntfs-3g（FUSE）。若 Windows 让卷处于休眠（快速启动）或脏状态，则以**只读**挂载（镜像可用，其上的存储文件不可用）。
 
 ## 4. 首次启动
 
-选择 ISO 后，GRUB 菜单停留 1 秒，随后基于 Debian 的加载器启动（通常一分钟内，USB 慢时更久），**TUI** 会出现在 tty1 和串口控制台。除非配置，否则不会自动启动任何镜像：
+在 Ventoy 主菜单按 **F6**，选 `omloader mini`（或等 8 秒超时自动进入）。GRUB 对 ISO 做 loopback，加载内核和 initrd，并把 payload（`omloader/inject/omloader-payload.cpio.gz`）作为额外 initrd 一起加载；第一阶段找到 ISO（F6 条目会传 `omloader.isofile=`），基于 Debian 的加载器启动（通常一分钟内，USB 慢时更久），**TUI** 出现在 tty1 和串口控制台。除非配置，否则不会自动启动任何镜像。
+payload 缺失会明确报错（菜单打印路径与处理办法，或底座以普通 root 登录、没有 omloader 启动），绝不静默跳过。**Debian live** 条目走同样的流程（`boot=live findiso=...`，只有控制台，不启动 Debian 桌面），由 payload 钩子 `zz-omloader` 把 omloader 拷进 live 根。底座只由你在 F6 里选的条目决定：没有 `boot.mode`（也没有任何其他 `boot.yaml` 键）。
 
-- **带倒计时的自动启动**（Ventoy 不能传内核参数）：在数据分区创建 `omloader/boot.yaml`：
+- **带倒计时的自动启动**（F6 条目的内核行是固定的）：在数据分区创建 `omloader/boot.yaml`：
   ```yaml
   boot:
     default_image: ubuntu-noble   # 留空/不写 = 显示 TUI；`last` = TUI 上次启动的镜像
     default_snapshot: current     # current | base | 快照标签（标签/base = 一次性启动）
     timeout: 10                   # 秒；按任意键取消倒计时并打开 TUI
   ```
-  控制台（tty1 和串口）每秒显示 `Booting 'ubuntu-noble' (current) in N s -- press any key for the menu`。按键会打开 TUI（`boot.ui: shell` 时为 shell）；否则按预选的镜像+快照启动，效果与 `omloader boot` 相同。
+  TUI 立即打开并在底部显示横幅 `Booting ubuntu-noble (current) in N s -- press any key to cancel`（首帧画出后才开始计时，且不短于 5 秒；不会等待查看者，VNC 连接得比这更晚就可能错过）。按任意键取消并留在 TUI；否则按预选的镜像+快照启动，效果与按 Enter 相同。`boot.ui: shell` 时改由 shell 在 tty1/串口打印倒计时。
 - 在 TUI 里按 `S`（或 `q` 退出）进入 root shell（自动登录）。`poweroff` / `reboot` 照常使用，加载器会干净地卸载分区。
 - 状态行 `OMLOADER_LOADER: snap=... images=...`（串口控制台 / `journalctl -u omloader-mounts`）说明找到了哪个存储与镜像分区。
 
 ### 无人值守启动（不按任何键直接启动指定镜像）
 
-两个倒计时串联：**Ventoy** 选 ISO，**omloader** 选镜像。
+两个倒计时串联：**Ventoy** 打开 F6 菜单并启动 `omloader mini`，然后 **omloader** 选镜像。
 
-1. **Ventoy 一侧** —— 数据分区上的 `ventoy/ventoy.json`（这是 Ventoy 自己的配置，不是 omloader 的；配置包只附带 `ventoy/ventoy.json.example`，请手工合并，不要覆盖已有的 `ventoy.json`）：
+1. **Ventoy 一侧**：数据分区上的 `ventoy/ventoy.json`（Ventoy 自己的配置；压缩包只附带 `ventoy/ventoy.json.example`，请手工合并，不要覆盖已有的 `ventoy.json`）：
    ```json
    {
-     "control": [ { "VTOY_DEFAULT_IMAGE": "/omloader-0.1.0.iso" }, { "VTOY_MENU_TIMEOUT": "5" } ],
-     "menu_alias": [ { "image": "/omloader-0.1.0.iso", "alias": "OCI Metal Loader" } ]
+     "control": [
+       { "VTOY_DEFAULT_IMAGE": "F6>omloader mini (/omloader/omloader-mini.iso)" },
+       { "VTOY_MENU_TIMEOUT": "5" },
+       { "VTOY_SECONDARY_BOOT_MENU": "0" }
+     ]
    }
    ```
-   路径必须与分区上**真实的 ISO 文件名和位置**一致（区分大小写，以 `/` 开头）。之后 Ventoy 在 5 秒内无按键就自动启动它。
-2. **omloader 一侧** —— 同一分区上的 `omloader/boot.yaml`：
+   `F6>` 之后的文字必须与 `ventoy/ventoy_grub.cfg` 第一项的标题完全一致（两处一起改）。5 秒无按键后 Ventoy 打开 F6 菜单，菜单再过 8 秒启动第一项（`omloader mini`）。
+2. **omloader 一侧**：同一分区上的 `omloader/boot.yaml`：
    ```yaml
    boot:
      default_image: ubuntu-noble   # 或 `last` = TUI 上次启动的镜像（需要 remember_last，默认开启）
      default_snapshot: current     # current | base | 快照标签（标签/base = 一次性启动）
      timeout: 10                   # 秒
    ```
-   加载器起来后会打印 `Booting 'ubuntu-noble' (current) in N s -- press any key for the menu`，然后启动该镜像。
+   加载器起来后显示倒计时横幅，然后启动该镜像。
 
-**取消：** 在 Ventoy 菜单倒计时内按任意键（如方向键）即可停止并手动选择；omloader 的倒计时现在显示在 TUI 内（底部横幅 `Booting … in N s`，首帧画出后才开始计时，且不短于 5 秒；不会等待查看者，VNC 连接得比这更晚就可能错过）；按**任意键**（键盘、VNC 或串口控制台）取消并留在 TUI；`boot.ui: shell` 时仍由 shell 在 tty1/串口打印倒计时。
-**不经 Ventoy** 时（或在 GRUB 条目上按 `e` 编辑），可用内核参数：`omloader.image=ubuntu-noble omloader.snapshot=current` 立即启动、没有倒计时（优先于 `boot.yaml`）；更多参数见 `boot.extra_cmdline_flags`（[第 11 节](#11-内核命令行参数omloader)）。
-**故障排查：** *Ventoy 显示菜单并一直等待* → `VTOY_DEFAULT_IMAGE` 与 ISO 路径/文件名不符（或 `ventoy.json` 不在第一分区的 `ventoy/` 下）。*Ventoy 询问启动模式* → 选 *normal*（或 *GRUB2*）一次；memdisk 模式对该 ISO 无效，见 [ventoy.md](ventoy.md)。*进入了 TUI 而不是镜像* → 找不到/无效的 `boot.yaml`（`omloader config validate -c boot.yaml`）、`default_image` 为空、`last` 尚无记录，或按过键。快照要持久保存需要存储（第 3 节）。*（仅在 QEMU 中验证，真机未测试。）*
-
-**F6 双层菜单（mini / live，live 仅支持 Debian）：** omloader-mini.iso 现在是纯基础系统（内核、驱动、基础工具、stage 1），omloader 自身（二进制、脚本、unit、自动登录）全部在 payload `omloader/inject/omloader-payload.cpio.gz`（`make payload` 生成，gzip newc cpio）中，mini 与 Debian live 用同一个 payload。把配置包里的 `ventoy/ventoy_grub.cfg` 拷到盘上的 `/ventoy/`，在 Ventoy 主菜单按 **F6** 打开（不替换主菜单）；也可用 `VTOY_DEFAULT_IMAGE: "F6>omloader mini (/omloader/omloader-mini.iso)"` 超时后自动进入（见 `ventoy.json.example`）。第一项（默认，超时 8 秒）启动 `omloader/omloader-mini.iso`，其后每个 `omloader/lives/*.iso` 一项；底座在 Ventoy F6 菜单中选择。payload 缺失时会报错（路径与处理办法），不会静默兜底。详见 [ventoy.md](ventoy.md)。
+**取消：** 在 Ventoy 菜单倒计时内按任意键（如方向键）即可停止；在 F6 菜单里手动选择条目；omloader 倒计时期间按**任意键**（键盘或串口控制台）即打开 TUI。
+**内核参数：** 在 F6 菜单里对条目按 `e`，在 `linux` 行末追加如 `omloader.image=ubuntu-noble omloader.snapshot=current`：立即启动、没有倒计时（优先于 `boot.yaml`）。更多参数见 `boot.extra_cmdline_flags`（[第 11 节](#11-内核命令行参数omloader)）。
+**故障排查：** *Ventoy 显示菜单并一直等待* → `VTOY_DEFAULT_IMAGE` 与 F6 第一项标题不完全一致（或 `ventoy.json` 不在第一分区的 `ventoy/` 下）。*F6 没有 omloader 菜单* → 缺少 `ventoy/ventoy_grub.cfg`。*F6 菜单提示 “omloader payload missing”* → 缺少 `omloader/inject/omloader-payload.cpio.gz`。*没有 `omloader live` 条目* → `omloader/lives/` 里没有 `*.iso`。*进入了 TUI 而不是镜像* → 找不到/无效的 `boot.yaml`（`omloader config validate -c boot.yaml`）、`default_image` 为空、`last` 尚无记录，或按过键。快照要持久保存需要存储（第 3 节）。也可从 Ventoy 主列表直接启动 `omloader-mini.iso`（memdisk 模式无效，见 [ventoy.md](ventoy.md)）：此时第一阶段从分区上读取 payload 文件。*（仅在 QEMU 中验证，真机未测试。）*
 
 ### 加载器如何选择 ISO / 数据分区 / 配置 / 存储
 | 项目 | 顺序（先匹配者生效） |
 |---|---|
-| ISO | `omloader.live=`/标签 `OMLOADER_LIVE` > 含 `live/live.squashfs` 的任意块设备（光驱、`/dev/mapper/*`、磁盘）> iso-scan：先查看起来像 Ventoy 的分区；每个分区内 `omloader.isofile=` > `VTOY_DEFAULT_SEARCH_ROOT` > `VTOY_DEFAULT_IMAGE` > `omloader/omloader*.iso`、`/omloader.iso`、`/ISO/omloader.iso` > 标签为 `OMLOADER_LIVE` 的任意 `*.iso`（见 [ventoy.md](ventoy.md)） |
+| mini ISO（第一阶段） | `omloader.live=`/标签 `OMLOADER_LIVE` > 含 `live/live.squashfs` 的任意块设备（光驱、`/dev/mapper/*`、磁盘）> iso-scan：先查看起来像 Ventoy 的分区；每个分区内 `omloader.isofile=`（F6 条目传 `/omloader/omloader-mini.iso`）> `VTOY_DEFAULT_SEARCH_ROOT` > `VTOY_DEFAULT_IMAGE` > `omloader/omloader.iso`、`omloader/omloader-*.iso`、`/omloader.iso`、`/ISO/omloader.iso` > 标签为 `OMLOADER_LIVE` 的任意 `*.iso`（见 [ventoy.md](ventoy.md)） |
+| Debian live | 不经第一阶段：F6 条目用 live-boot（`findiso=`）启动 `omloader/lives/<名称>.iso`；存放它的分区就是数据分区 |
+| payload | F6 菜单的额外 initrd > （仅 mini）第一阶段从存放 ISO 的分区读取 `<data>/omloader/inject/omloader-payload.cpio.gz` > 报错，只有裸底座 |
 | 数据分区 | `omloader.data=` > 标签 `VTOYDATA` > 存放 ISO 的分区 |
 | `boot.yaml` | 数据分区的 `omloader/boot.yaml` > `OMLOADER` 分区 > ISO 所在分区 |
 | 存储 | **任意**磁盘上标签为 `OMLOADER` 的 ext4/xfs/btrfs 分区 > `omloader/` 下的存储文件（见 [store-file.md](store-file.md)）> 内存（不持久） |
 
-警告：内置磁盘上的 `VTOYDATA` 或 `OMLOADER` 标签同样会被识别；不同分区上有多个 omloader ISO 会有歧义（按上述顺序取第一个，请查看 `OMLOADER_STAGE1: iso:` 日志行）。
+警告：内置磁盘上的 `VTOYDATA` 或 `OMLOADER` 标签同样会被识别；不同分区上有多个 omloader mini ISO 会有歧义（按上述顺序取第一个，请查看 `OMLOADER_STAGE1: iso:` 日志行）。
 
 ## 5. 获取镜像
 
@@ -124,7 +168,7 @@
 
 桌面环境（哪些源有现成的桌面 VM、如何给服务器镜像加桌面）：[desktops.zh-CN.md](desktops.zh-CN.md)。
 
-**ISO 里有什么：** Debian stable 的 live 基础系统加 `omloader` 二进制。用 `omloader version --long` 查看具体版本（读取 `/etc/omloader-release`，TUI 的 `?` 帮助里也有）；不启动也能看：ISO 根目录的 `omloader-release` 和 `packages.txt`（Release 另附 `omloader-<ver>-packages.txt`）。
+**ISO 里有什么：** `omloader-mini.iso` 是纯 Debian stable live 基础系统（内核、驱动、固件、基础工具、stage 1）；`omloader` 二进制、脚本、unit 和 TUI 来自 payload `omloader/inject/omloader-payload.cpio.gz`。用 `omloader version --long` 查看具体版本（读取 `/etc/omloader-release`，TUI 的 `?` 帮助里也有）；不启动也能看：ISO 根目录的 `omloader-release` 和 `packages.txt`（Release 另附 `omloader-<ver>-packages.txt`）。
 
 校验手写配置：`omloader config validate -c omloader.yaml -i omloader/images/NAME/image.yaml`；`omloader config show --resolved` 会显示每个值及其来源层/行号。
 
@@ -209,7 +253,7 @@ VM 客户系统通过 `kexec` 启动，关机时无法卸载存储，所以下�
 | `…store_file.glob` | 列表 | `[/omloader/store.img, /omloader/*.dat, /omloader/*.img, /ventoy/*.dat]` | 宿主分区内的匹配模式，按此顺序，先匹配者胜；只有 ext4 卷标为 `OMLOADER` 的文件才算（`e2label` 或 `CreatePersistentImg.sh -l OMLOADER`）；Ventoy 的 `vtoycow` 文件会被忽略。 |
 | `…store_file.auto_create` | 布尔 | `true` | 没有 OMLOADER 分区/文件且宿主可写时，启动时自动创建 `omloader/store.img`（只读、`omloader.store=off`、剩余空间不足 大小+1 GiB 时跳过；≥ 4G 时缩小到可用空间）。 |
 | `…store_file.host_match.label` / `.uuid` | 字符串 | `""` / `""` | 可选：限制哪个数据分区可存放该文件（空 = 数据分区：VTOYDATA，否则是存放 ISO 的分区；uuid 优先于卷标；不匹配则不搜索存储文件）。 |
-| `…store_file.size` | 大小 | `20G` | 自动创建的存储文件大小，也是 `omloader store create` 的默认大小（与下载缓存 `cache.max_size_gb` 无关）。 |
+| `…store_file.size` | 大小 | `40G` | 自动创建的存储文件大小，也是 `omloader store create` 的默认大小（与下载缓存 `cache.max_size_gb` 无关）。 |
 | `…store_file.prealloc` | `auto`\|`yes`\|`no` | `auto` | `auto` = exFAT/vfat 上完整分配（无稀疏文件），其他文件系统为稀疏。 |
 
 **`snapshot`、`verify`**
@@ -235,6 +279,8 @@ VM 客户系统通过 `kexec` 启动，关机时无法卸载存储，所以下�
 | `boot.extra_cmdline_flags` | 列表 | `[]` | 不带前缀的 `omloader.*` 参数，效果等同写在内核行，如 `[poweroff_on_fail=1, experimental=oci]`。 |
 | `boot.vm_fix_esp_fstab` | bool | `true` | VM 客户系统：把其 `/boot/efi` 的 fstab 条目标为 `nofail`（ESP 不会被映射；避免 90 秒的紧急模式超时）。 |
 | `boot.ui` | `tui`\|`shell` | `tui` | 没有自动启动时的控制台。内核参数 `omloader.ui=` 优先。 |
+
+没有 `boot.mode`：它已被移除（未知键会报错）。底座（mini 或 Debian live ISO）在 Ventoy F6 菜单里选择，见[第 3 节](#3-安装到-ventoy-盘)。
 
 **`data`、`devices`** —— 全部**保留**（接受并校验，当前不起作用；数据卷是按镜像声明的，见 9.3）：
 `data.default_backend`（`dir`；可选 `dir ext4-file partition disk network`）、`data.default_vm_backend`（`ext4-file`）、`data.default_location`（`/OMLOADER/data`）、`data.auto_home_volume`（`true`）、
@@ -281,7 +327,7 @@ VM 客户系统通过 `kexec` 启动，关机时无法卸载存储，所以下�
 ### 9.2 `sources.yaml`
 
 定义镜像从哪里来。内置：`lxc-images`（images.linuxcontainers.org 及清华、南大、USTC、CERNET 等镜像站）、`lxd-images`、`ubuntu-releases`、`ubuntu-daily`、`dockerhub`（实验性）。
-把你自己的副本放在 `<数据分区>/omloader/sources.yaml`，它会合并到内置目录之上（后者优先；`enabled: false` 关闭某个源）。顶层只允许 `sources` 与 `default_source`。
+压缩包已附带 `<数据分区>/omloader/sources.yaml`（直接编辑它），它会合并到内置目录之上（后者优先；`enabled: false` 关闭某个源）。顶层只允许 `sources` 与 `default_source`。
 完整格式、合并规则和已验证的镜像站列表见 [sources.md](sources.md)。
 
 ### 9.3 `image.yaml`（单个镜像的配置）
@@ -343,7 +389,7 @@ guest_defaults:
 
 ### 9.5 虚拟机根盘大小（`vm_root_size`）
 
-`lxd-vm` 客户机的根是一个与镜像磁盘等大的 dm-snapshot（如 Ubuntu 桌面版仅 4G 且几乎已满）。启动时加载器把 snapshot 的 origin 扩展到 `vm_root_size`（默认 `20G`；基础文件不会被修改，COW 仍为稀疏文件），移动 GPT 备份头，扩展最后一个分区，并对 ext4 执行 `e2fsck -fp` + `resize2fs`。可在 `guest_defaults.vm_root_size` 设置，或在 `image.yaml` 中按镜像设置 `vm_root_size:`（优先）。`0`/`off`/`keep` = 不扩容；基础盘已 >= 该值则不处理。容器不受影响。
+`lxd-vm` 客户机的根是一个与镜像磁盘等大的 dm-snapshot（如 Ubuntu 桌面版仅 4G 且几乎已满）。启动时加载器把 snapshot 的 origin 扩展到 `vm_root_size`（默认 `20G`；基础文件不会被修改，COW 仍为稀疏文件），移动 GPT 备份头，扩展最后一个分区，并对 ext4 执行 `e2fsck -fp` + `resize2fs`（xfs：`xfs_growfs`，btrfs：`btrfs filesystem resize`；MBR 逻辑分区会跳过并警告）。可在 `guest_defaults.vm_root_size` 设置，或在 `image.yaml` 中按镜像设置 `vm_root_size:`（优先）。`0`/`off`/`keep` = 不扩容；基础盘已 >= 该值则不处理。容器不受影响。
 
 限制：根分区必须是最后一个分区且为主分区（GPT，或 MBR/dos 的主分区 1-4；扩展分区容器与逻辑分区会被跳过并告警）。文件系统：ext2/3/4（`e2fsck` + `resize2fs`）、xfs（在加载器内临时以读写方式挂载后执行 `xfs_growfs`）、btrfs（`btrfs filesystem resize max`）；其他文件系统只扩分区不扩文件系统（告警）。任何失败只告警并按原样启动。已扩容启动过快照的镜像不要再改成 `off`（文件系统会超出设备）。该大小只是虚拟大小，实际占用随客户机写入增长（COW 位于存储区）。
 
@@ -378,30 +424,22 @@ oci-metal-loader/
 ├── configs/        defaults.yaml, sources.yaml   （嵌入二进制）
 ├── schema/         omloader / image / sources 的 JSON schema
 ├── examples/       omloader.yaml, ubuntu-24.04/image.yaml
-├── build/          Containerfile, build-iso.sh, mk-iso-inner.sh, stage1-init, grub.cfg, base/rootfs/ + payload/rootfs/（unit 与脚本）
+├── build/          Containerfile, build-iso.sh, mk-iso-inner.sh, stage1-init, grub.cfg, base/rootfs/ + payload/rootfs/（unit 与脚本）, mk-bundle.sh, config-pkg/（压缩包骨架：ventoy_grub.cfg、boot.yaml 等）
 ├── test/           QEMU 端到端测试与夹具
 ├── docs/           本指南, ventoy.md, store-file.md, sources.md, tui.md, DEVELOPMENT.md
 └── .github/workflows/   ci.yml（快速检查）, iso.yml（手动构建 ISO）, release.yml（打 tag 发布）
 ```
 
-**Ventoy 盘上**（由你创建）：
+**Ventoy 盘上**（压缩包与加载器创建的内容）：Ventoy 数据分区带注释的完整目录树见[第 3 节](#3-安装到-ventoy-盘)。概要：
 
-```
-数据分区（exFAT/NTFS/…；优先卷标 VTOYDATA，否则是存放 ISO 的分区） ── 在加载器里挂载到 /mnt/images
-├── ventoy/ventoy.json            可选的 Ventoy 菜单配置（Ventoy 自己的文件；可从配置包里的 ventoy.json.example 合并）
-└── omloader/                     加载器的一切
-    ├── omloader-0.1.0.iso        加载器（名称/路径随意，靠扫描找到）
-    ├── images/                   镜像根目录（images_root）
-    │   ├── ubuntu-noble/         每个镜像一个目录
-    │   │   ├── image.yaml
-    │   │   └── base.raw          （lxd-vm）  |  base.squashfs（lxd-container）
-    │   └── debian-bookworm/ …
-    ├── boot.yaml                 全局配置（自动启动、guest_defaults、网络……）
-    ├── sources.yaml              你的源/镜像站（合并到内置目录之上）
-    ├── console.conf              可选：font=NAME，指定 Linux 控制台字体
-    └── store.img                 没有 OMLOADER 分区时的 ext4 存储文件（卷标 OMLOADER，方式 A）
+```text
+数据分区（优先卷标 VTOYDATA，否则是存放 ISO 的分区）  ── 在加载器里是 /mnt/images
+├── ventoy/        ventoy_grub.cfg（F6 菜单）、ventoy.json.example、你自己的 ventoy.json
+├── omloader/      omloader-mini.iso、inject/omloader-payload.cpio.gz、lives/、images/<名称>/、firmware/、
+│                  boot.yaml、sources.yaml、console.conf、last-boot、store.img
+└── schema/  examples/  README-FIRST.txt
 
-OMLOADER 分区（ext4/xfs/btrfs，可选） ── 挂载到 /mnt/snap
+OMLOADER 分区（ext4/xfs/btrfs，可选）  ── 在加载器里是 /mnt/snap
 ```
 
 **存储**（`/mnt/snap`，即 `OMLOADER` 分区或存储文件）：
@@ -427,6 +465,7 @@ OMLOADER 分区（ext4/xfs/btrfs，可选） ── 挂载到 /mnt/snap
 /run/omloader/{env,ui,uicfg,medium.env}  运行时状态：IMAGES_ROOT、SNAPDEV、SNAPOK、STOREFILE、选中的配置文件、ISO 宿主挂载点
 /mnt/images  /mnt/snap                 VTOYDATA 与存储的挂载点
 ISO：/boot/{vmlinuz,initrd.img,grub/grub.cfg,efiboot.img}  /live/{live.squashfs,omloader.squashfs}   卷标 OMLOADER_LIVE
+ISO 是纯底座；omloader payload（`make payload` -> `<data>/omloader/inject/omloader-payload.cpio.gz`，mini 与 Debian live 由 Ventoy F6 菜单加载，mini 也可由第一阶段从分区读取）提供 omloader：见 docs/ventoy.md。
 ```
 
 加载器启动决策读取配置的顺序（第一个存在且有效的文件）：`/mnt/images/omloader/boot.yaml`、`/mnt/snap/omloader/boot.yaml`、`<ISO 所在分区>/omloader/boot.yaml`。
@@ -434,7 +473,7 @@ ISO：/boot/{vmlinuz,initrd.img,grub/grub.cfg,efiboot.img}  /live/{live.squashfs
 
 ## 11. 内核命令行参数（`omloader.*`）
 
-Ventoy 不能传内核参数，请改用 `boot.yaml`（`boot.extra_cmdline_flags`）。当运行的是加载器自己的 GRUB（不经 Ventoy 的盘，或在条目上按 `e` 编辑）时，可把参数写在内核行，或写到 `/boot/grub/extra.cfg`（`set omloader_args="..."`）。
+Ventoy 自己的菜单不能传内核参数，请改用 `boot.yaml`（`boot.extra_cmdline_flags`），或在 F6 菜单条目上按 `e`，把参数追加到 `linux` 行。当运行的是 ISO 自己的 GRUB 菜单（从 Ventoy 主列表启动 `omloader-mini.iso`）时，参数也可写到 `/boot/grub/extra.cfg`（`set omloader_args="..."`）。
 
 | 参数 | 含义 |
 |---|---|
@@ -446,9 +485,9 @@ Ventoy 不能传内核参数，请改用 `boot.yaml`（`boot.extra_cmdline_flags
 | `omloader.experimental=off\|oci` | `off` 关闭默认开启的实验性 OCI 支持；`oci` 强制开启（等同 `OML_EXPERIMENTAL`）。 |
 | `omloader.store=off` | 不挂载存储文件（维护用：离线检查/扩容）。 |
 | `omloader.font=NAME\|auto\|default` | Linux 控制台字体（[tui.md](tui.md)）。 |
-| `omloader.gfx=WxH\|off` | GRUB 视频模式（通过 `omloader_args`；Ventoy GRUB2 模式下无效）。 |
+| `omloader.gfx=WxH\|off` | GRUB 视频模式（通过 ISO 自己 GRUB 菜单的 `omloader_args`；F6 菜单与 Ventoy GRUB2 模式下无效）。 |
 | `omloader.data=LABEL=x\|UUID=x\|/dev/x` | 指定数据分区（默认：卷标 `VTOYDATA`，否则是存放 ISO 的分区）。 |
-| `omloader.live=/dev/X`、`omloader.isofile=/path.iso`、`omloader.isodev=LABEL=…\|UUID=…\|/dev/…` | 第一阶段：指定 live 介质 / ISO 文件位置。 |
+| `omloader.live=/dev/X`、`omloader.isofile=/path.iso`、`omloader.isodev=LABEL=…\|UUID=…\|/dev/…` | 第一阶段：指定 live 介质 / ISO 文件位置（F6 的 mini 条目会设置 `omloader.isofile=/omloader/omloader-mini.iso`）。 |
 | `omloader.selftest=1`、`omloader.hook=1`、`omloader.marker=NAME` | 测试辅助（挂载检查后关机；从 `OMLSTAGE` 盘运行 `hook.sh`；测试客户系统的标记）。 |
 
 加载器自己的内核命令行是 `console=tty0 console=ttyS0,115200 loglevel=4 systemd.show_status=auto`。
@@ -518,16 +557,16 @@ Boot: omloader boot --image <image> [--snapshot current|base|<label>] [--ephemer
 
 ## 14. 故障排查 / FAQ
 
-- **选择 ISO 后黑屏 / 没有菜单。** 多半是 Secure Boot 没关：请关闭。试试 Ventoy 的另一种启动模式（normal ↔ GRUB2）。Ventoy 菜单只在 VGA 显示；加载器自己的 GRUB 与启动日志同时输出到串口（`console=ttyS0,115200`）。
+- **选择 omloader 条目后黑屏 / 没有菜单。** 多半是 Secure Boot 没关：请关闭。Ventoy 菜单只在 VGA 显示；加载器的启动日志同时输出到串口（`console=ttyS0,115200`）。
   帧缓冲控制台会按分辨率挑选字体（`omloader.font=`、`console.conf`）。*真机表现未测试。*
-- **AMD 核显机器（如 Ryzen 5600G）：kexec 后虚拟机黑屏。** `amdgpu` 在 kexec 后无法重新初始化 GPU（上游已知问题）。启动虚拟机客户机时，请从 GRUB 菜单项「safe display」（`nomodeset`）启动加载器：加载器中 `amdgpu` 不会碰 GPU，客户机内核只初始化一次，显示即可正常。代价：加载器 TUI 使用固定的较低分辨率。容器 / Docker-OCI 镜像用普通菜单项即可。客户机的 `kernel_cmdline_extra` 中无需再加 `nomodeset`。
-- **第一阶段提示找不到 live 介质 / 进入救援 shell。** 加载器找不到它的 ISO：ISO 可放在 exFAT、NTFS、ext4、xfs 或 FAT32 上，位置 `/omloader.iso`、`/omloader/` 或 `/ISO/`，或用 `omloader.isofile=` 指定。
-- **虚拟机里启动后控制台分辨率变低（如 1920x1080 -> 1280x800）。** 虚拟机的显示驱动替换了固件帧缓冲。请选择 GRUB 菜单项「safe display」（`nomodeset`），或在虚拟机里固定视频模式；真机上由原生驱动选择模式。详见 [ventoy.md](ventoy.md)。
-- **GPU 初始化错误 / 黑屏（如 AMD 上的 `fatal error during GPU init`）。** ISO 在 live 根文件系统中内置 amdgpu（`firmware-amd-graphics`）、Intel i915 GuC/HuC（`firmware-intel-graphics`）、bnx2/bnx2x 网卡、Realtek、Intel 无线及 misc 固件；NVIDIA 使用免固件的 nouveau/efifb。绕过办法：在 GRUB 选择「safe display (nomodeset)」，或在内核参数中加 `nomodeset` / `amdgpu.modeset=0`；控制台仍可通过固件帧缓冲工作。反馈问题：进入 shell（`S`）后发送 `dmesg | grep -i -E 'amdgpu|firmware'` 的输出。
+- **AMD 核显机器（如 Ryzen 5600G）：kexec 后虚拟机黑屏。** `amdgpu` 在 kexec 后无法重新初始化 GPU（上游已知问题）。启动虚拟机客户机时，请带 `nomodeset` 启动：在 F6 菜单条目上按 `e`，把 `nomodeset` 追加到 `linux` 行（或从 Ventoy 主列表启动 `omloader-mini.iso`，在它自己的 GRUB 菜单选「Safe display」）：加载器中 `amdgpu` 不会碰 GPU，客户机内核只初始化一次，显示即可正常。代价：加载器 TUI 使用固定的较低分辨率。容器 / Docker-OCI 镜像用普通菜单项即可。客户机的 `kernel_cmdline_extra` 中无需再加 `nomodeset`。
+- **第一阶段提示找不到 live 介质 / 进入救援 shell。** 加载器找不到它的 ISO：ISO 可放在 exFAT、NTFS、ext4、xfs 或 FAT32 上，通常是 `/omloader/omloader-mini.iso`；请经 F6 菜单启动（它用 `omloader.isofile=` 指定路径），或自己指定。
+- **虚拟机里启动后控制台分辨率变低（如 1920x1080 -> 1280x800）。** 虚拟机的显示驱动替换了固件帧缓冲。请带 `nomodeset` 启动（见上一条 AMD 说明），或在虚拟机里固定视频模式；真机上由原生驱动选择模式。详见 [ventoy.md](ventoy.md)。
+- **GPU 初始化错误 / 黑屏（如 AMD 上的 `fatal error during GPU init`）。** ISO 在 live 根文件系统中内置 amdgpu（`firmware-amd-graphics`）、Intel i915 GuC/HuC（`firmware-intel-graphics`）、bnx2/bnx2x 网卡、Realtek、Intel 无线及 misc 固件；NVIDIA 使用免固件的 nouveau/efifb。绕过办法：在内核参数中加 `nomodeset` / `amdgpu.modeset=0`（F6 菜单：对条目按 `e`；或用 ISO 自己 GRUB 菜单的「Safe display」条目）；控制台仍可通过固件帧缓冲工作。反馈问题：进入 shell（`S`）后发送 `dmesg | grep -i -E 'amdgpu|firmware'` 的输出。
 - **Secure Boot。** 不支持（没有签名的 shim/内核）。请在固件设置里关闭。
-- **NTFS。** 加载器不依赖内核 `ntfs3`；NTFS 分区（包括存放 ISO 的分区）通过第一阶段自带的 ntfs-3g（FUSE）挂载。若 Windows 让卷处于休眠（快速启动）或脏状态，则以**只读**挂载：镜像可读，但其上的存储文件不可用（快照只在内存里）。请彻底关闭 Windows（`shutdown /s /t 0`）或运行 `chkdsk`。
+- **NTFS。** NTFS 分区（包括存放 ISO 的分区）由第一阶段优先用内核驱动（`ntfs3`，否则 `ntfs`）挂载，失败再回退 ntfs-3g（FUSE）。若 Windows 让卷处于休眠（快速启动）或脏状态，则以**只读**挂载：镜像可读，但其上的存储文件不可用（快照只在内存里）。请彻底关闭 Windows（`shutdown /s /t 0`）或运行 `chkdsk`。
 - **exFAT 与稀疏文件。** exFAT 不能创建稀疏文件，所以 `store create` 和 `ext4-file` 数据卷会立即占满全部大小（20G 以上会很慢）；vfat 文件限制 < 4 GiB。可以减小 `--size`，或改用 `OMLOADER` ext4 分区。
-- **关机后快照消失。** 没有找到存储（日志里 `SNAPOK=0`）：创建存储文件或 `OMLOADER` 分区（[第 3 节](#3-把-iso-放到-ventoy-盘)）。
+- **关机后快照消失。** 没有找到存储（日志里 `SNAPOK=0`）：创建存储文件或 `OMLOADER` 分区（[第 3 节](#3-安装到-ventoy-盘)）。
 - **VM 客户系统：`update-grub`/ESP 报错。** 客户的 `/boot/efi` 刻意不挂载（`boot.vm_fix_esp_fstab`）：客户系统由 `kexec` 启动，从不使用 ESP；要写入 ESP 的工具无处可写。
 - **VM 镜像无法启动 / “no ext4/xfs root partition”。** 支持：UEFI/GPT 磁盘，ext4 或 xfs 根分区且内核与 initrd 在 `/boot` 下（设置 `kernel.path`/`kernel.initrd`、`kernel.root_partition`）；不支持 LVM/LUKS 根；仅在 Debian 风格（initramfs-tools）客户系统上验证过。
 - **拉取很慢或失败。** 使用镜像站：`omloader source test`、`omloader pull … --mirror auto`、`mirror_policy.region_preset: cn`，或设置 `network.proxy`。详见 [sources.md](sources.md)。`--offline` 只用缓存。
@@ -544,4 +583,4 @@ Docker/OCI 镜像是实验性功能（默认开启；需要带 systemd 或 shell
 
 ### 常见问题：TUI 显示 "store RAM only"
 
-TUI 在此状态下打开时会弹出一次 "RAM mode" 提示（Enter 或 Esc 关闭；自动启动倒计时期间不弹）。快照只在内存中，断电即失。优先级：`OMLOADER` 分区 > 存储文件（`omloader/store.img`、`omloader/*.dat|*.img`、`ventoy/*.dat`，ext4 卷标必须为 `OMLOADER`）> 内存。默认首次启动时加载器会在后台自动创建 `omloader/store.img`（`storage.snapshots.store_file.size`，20G；不阻塞 TUI，下次启动才使用，启动镜像会取消创建）。以下情况不会创建：宿主只读（Windows 快速启动/休眠导致的 NTFS → 请完全关机）、剩余空间 < 4G + 1G、`auto_create: false`、`omloader.store=off`。原因见 Storage 页面/加载器日志，详见 [store-file.md](store-file.md)。
+TUI 在此状态下打开时会弹出一次 "RAM mode" 提示（Enter 或 Esc 关闭；自动启动倒计时期间不弹）。快照只在内存中，断电即失。优先级：`OMLOADER` 分区 > 存储文件（`omloader/store.img`、`omloader/*.dat|*.img`、`ventoy/*.dat`，ext4 卷标必须为 `OMLOADER`）> 内存。默认首次启动时加载器会在后台自动创建 `omloader/store.img`（`storage.snapshots.store_file.size`，40G；不阻塞 TUI，下次启动才使用，启动镜像会取消创建）。以下情况不会创建：宿主只读（Windows 快速启动/休眠导致的 NTFS → 请完全关机）、剩余空间 < 4G + 1G、`auto_create: false`、`omloader.store=off`。原因见 Storage 页面/加载器日志，详见 [store-file.md](store-file.md)。

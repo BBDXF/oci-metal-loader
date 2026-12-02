@@ -4,5 +4,5 @@
     { "VTOY_MENU_TIMEOUT": "5" },
     { "VTOY_SECONDARY_BOOT_MENU": "0" }
   ],
-  "menu_alias": [ { "image": "/omloader/omloader-<version>.iso", "alias": "OCI Metal Loader" } ]
+  "menu_alias": [ { "image": "/omloader/omloader-mini.iso", "alias": "OCI Metal Loader" } ]
 }

@@ -689,7 +689,7 @@ func (s *realSvc) Store() (tui.StoreStatus, error) {
 func (s *realSvc) StoreDefaults() (string, string) {
 	c, err := s.cfg()
 	if err != nil {
-		return "", "20G"
+		return "", "40G"
 	}
 	sf := c.Storage.Snapshots.StoreFile
 	p := sf.Path
