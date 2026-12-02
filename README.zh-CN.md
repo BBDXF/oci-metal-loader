@@ -181,12 +181,24 @@ Docker/OCI 镜像（`pull docker:`、`import oci-*`、`type: oci`）是**实验�
 *何时改用 Debian live ISO：*mini 中硬件未识别（网卡、无线、显卡、存储控制器；`dmesg | grep -i firmware` 显示加载失败）且 `omloader/firmware/` 无效；或排障时要与原版 Debian 对比 *（真实硬件未测试）*。
 
 *步骤：*
-1. 从 <https://www.debian.org/CD/live/> 下载官方 amd64 Debian 13 "trixie" live ISO，并用 `SHA256SUMS` 校验。xfce 以外的版本预期可用但未测试。
+1. 下载官方 amd64 live ISO（见下文「三种底座」），并用 `SHA256SUMS` 校验。xfce 以外的版本预期可用但未测试。
 2. 复制到 `<数据分区>/omloader/lives/`（任意 `*.iso` 文件名，不含空格）。确认已安装 `ventoy/ventoy_grub.cfg`，且存在 `omloader/inject/omloader-payload.cpio.gz`（缺失时菜单会打印路径与修复提示并等待）。
 3. 启动后在 Ventoy 中按 **F6**（不操作则启动默认的 mini），选择 `omloader live: <路径>`。它启动到控制台（不启动桌面），omloader TUI 在 tty1/串口。
 4. 底座由 Ventoy F6 菜单里选的条目决定，`boot.yaml` 中没有对应设置。
 
 *限制：*仅支持 Debian（Ubuntu casper 不支持：其 initrd 缺 exfat）；仅 F6 菜单，不出现在 Ventoy 主列表。
+
+**三种底座**
+
+| 底座 | 来源 | 内核 / 固件 | 使用场景 |
+|---|---|---|---|
+| omloader mini（默认） | 发布包 | 7.3.x（trixie-backports）/ 20260916 | 兼容性最好，建议从它开始 |
+| Debian live 13（stable） | <https://cdimage.debian.org/debian-cd/current-live/amd64/iso-hybrid/> | 6.12 | 想用稳定的较旧内核，或需要原版更全的固件集 |
+| Debian testing 每周 live | <https://cdimage.debian.org/cdimage/weekly-live-builds/amd64/iso-hybrid/> | 截至 2026-11-30：7.3.6 / 20261019（live-boot 1:20250815） | 新硬件需要最新内核/固件 |
+
+testing 每周版：Debian Images 团队官方构建。选 `debian-live-testing-amd64-standard.iso`（文本，约 2.6 GB）；桌面版用法相同但更大。注意：每周重建，文件名不带日期且会被覆盖，请保留一份能用的副本；偶尔可能不可用；无安全支持；**未经 omloader 测试验证**。Ubuntu 等其他发行版仍不支持。
+
+F6 菜单会列出 `omloader/lives/*.iso` 的每个文件（通配，任意名称，不含空格），所以 `debian-live-testing-amd64-standard.iso` 会显示为 `omloader live: /omloader/lives/debian-live-testing-amd64-standard.iso`。可同时放多个 ISO。
 
 **选择底座**
 - 用 **mini**（默认）：它是经过测试的底座，内核更新（7.3，trixie-backports；`KERNEL_SUITE=stable` 构建 6.12），固件 20260916。仅当硬件需要 mini 没有的固件时才换 Debian live 13 ISO（live 固件集更全，但内核较旧，为 6.12）。底座在 F6 菜单里选，`boot.yaml` 中没有对应设置。
