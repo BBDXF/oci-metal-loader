@@ -98,7 +98,7 @@ The bundle installs `ventoy/ventoy_grub.cfg` (source: `build/config-pkg/ventoy/v
 ## Display
 In Ventoy's GRUB2 mode `grub.cfg` does not touch the video mode (no `gfxmode`/`gfxterm`, no resolution submenu): Ventoy drives the display. The Linux console font is still sized to the framebuffer by `omloader-console.service` (see `docs/tui.md`, *Console font and resolution*).
 
-**AMD iGPU (e.g. Ryzen 5600G):** `amdgpu` cannot re-init after kexec (upstream known issue). For VM guests boot with `nomodeset` (F6 menu: `e` on the entry, append `nomodeset` to the `linux` line; or boot `omloader-mini.iso` from the Ventoy main list and use the "safe display" entry of the ISO's own GRUB menu) (`nomodeset`), so the guest kernel initialises the GPU once and the display works; the loader TUI then has a fixed lower resolution. Containers use the normal entry. Guest `nomodeset` in `kernel_cmdline_extra` is not needed.
+**AMD iGPU (e.g. Ryzen 5600G):** `amdgpu` cannot re-init after kexec (upstream known issue). For VM guests boot with `nomodeset` (F6 menu: `e` on the entry, append `nomodeset` to the `linux` line; or boot `omloader-mini.iso` from the Ventoy main list and use the "safe display" entry of the ISO's own GRUB menu), so the guest kernel initialises the GPU once and the display works; the loader TUI then has a fixed lower resolution. Containers use the normal entry. Guest `nomodeset` in `kernel_cmdline_extra` is not needed.
 
 ## Console resolution (tty1 / VNC)
 
