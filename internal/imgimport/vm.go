@@ -71,6 +71,9 @@ func importLXDVM(o Options, tmp string) (map[string]any, error) {
 		}
 	}
 	raw := filepath.Join(tmp, "base.raw")
+	if err := checkConvertSpace(o, disk, raw); err != nil {
+		return nil, err
+	}
 	if out, err := o.Runner.Run("qemu-img", "convert", "-O", "raw", disk, raw); err != nil {
 		return nil, convertError(err, out, raw)
 	}

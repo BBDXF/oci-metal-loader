@@ -19,6 +19,7 @@ import (
 	"omloader/internal/cache"
 	"omloader/internal/config"
 	"omloader/internal/simplestreams"
+	"omloader/internal/snapmgr"
 )
 
 // ErrOffline is returned when the network is needed but offline mode (or policy.allow_online:false) forbids it.
@@ -314,6 +315,18 @@ func (f *Fetcher) download(ctx context.Context, u, sha string, size int64) error
 	part := f.Cache.Part(sha)
 	if err := os.MkdirAll(filepath.Dir(part), 0o755); err != nil {
 		return err
+	}
+	if size > 0 {
+		var have int64
+		if st, err := os.Stat(part); err == nil {
+			have = st.Size()
+		}
+		if need := size - have; need > 0 {
+			if _, free, err := snapmgr.RealStatfs(filepath.Dir(part)); err == nil && free < uint64(need) {
+				return fmt.Errorf("not enough space on %s: need %.1f MiB, free %.1f MiB; free space, use an OMLOADER partition, or set --tmp / the cache dir on a larger filesystem",
+					filepath.Dir(part), float64(need)/1048576, float64(free)/1048576)
+			}
+		}
 	}
 	var last error
 	for try := 0; try <= f.retries(); try++ {

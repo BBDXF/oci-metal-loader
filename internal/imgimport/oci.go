@@ -200,6 +200,12 @@ func Open(kind, p, tmp string) (*Source, error) {
 		if err != nil {
 			return nil, err
 		}
+		if st, serr := os.Stat(p); serr == nil {
+			if err := CheckFree(x, uint64(st.Size())*2, nil); err != nil { // extracted layers are ~ the archive (compressed: more)
+				os.RemoveAll(x)
+				return nil, err
+			}
+		}
 		if err := extractArchive(p, x); err != nil {
 			os.RemoveAll(x)
 			return nil, err
