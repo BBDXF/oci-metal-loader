@@ -274,6 +274,11 @@ func Execute(o Options, res *config.Resolved, p *Plan, r Runner) (string, error)
 	if err := o.preflight(res, p); err != nil {
 		return "", err
 	}
+	if !o.DryRun {
+		if m := snapmgr.SpaceWarning(o.SnapRoot, o.SpaceFn); m != "" {
+			fmt.Fprintln(warn, m)
+		}
+	}
 	if len(img.Data) > 0 {
 		fmt.Fprintln(warn, "warning: data volumes are not implemented for vm images (TODO); ignored")
 	}

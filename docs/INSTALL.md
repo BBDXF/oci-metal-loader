@@ -345,7 +345,7 @@ guest_defaults:
 
 An `lxd-vm` guest's root is a dm-snapshot as large as the image's disk (e.g. Ubuntu desktop: 4G, ~full). At boot the loader extends the snapshot origin (the base file is never modified; the COW stays sparse) to `vm_root_size` (default `20G`), moves the GPT backup header, grows the last partition and, for ext4, runs `e2fsck -fp` + `resize2fs`. Set in `guest_defaults.vm_root_size` or per image in `image.yaml` (`vm_root_size:`, wins). `0`/`off`/`keep` = unchanged; a base already >= the size is left alone. Containers are not affected.
 
-Limits: the root partition must be the last one and ext4 (xfs/btrfs: the partition is extended but the fs is not; a warning is logged); any failure only warns and boots unchanged. Do not switch to `off` on an image whose snapshots were already booted grown (the fs would exceed the device). The size is only virtual; real space is used as the guest writes (COW in the store).
+Limits: the root partition must be the last one and a primary partition (GPT, or MBR/dos primary 1-4; extended containers and logical partitions are skipped with a warning). Filesystems: ext2/3/4 (`e2fsck` + `resize2fs`), xfs (mounted temporarily read-write in the loader, `xfs_growfs`) and btrfs (`btrfs filesystem resize max`); any other fs: the partition is extended but the fs is not (warning). Any failure only warns and boots unchanged. Do not switch to `off` on an image whose snapshots were already booted grown (the fs would exceed the device). The size is only virtual; real space is used as the guest writes (COW in the store).
 
 ### 9.6 First-boot init dialog and clock (`guest:`, `clock:`)
 

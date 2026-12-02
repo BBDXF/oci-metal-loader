@@ -345,7 +345,7 @@ guest_defaults:
 
 `lxd-vm` 客户机的根是一个与镜像磁盘等大的 dm-snapshot（如 Ubuntu 桌面版仅 4G 且几乎已满）。启动时加载器把 snapshot 的 origin 扩展到 `vm_root_size`（默认 `20G`；基础文件不会被修改，COW 仍为稀疏文件），移动 GPT 备份头，扩展最后一个分区，并对 ext4 执行 `e2fsck -fp` + `resize2fs`。可在 `guest_defaults.vm_root_size` 设置，或在 `image.yaml` 中按镜像设置 `vm_root_size:`（优先）。`0`/`off`/`keep` = 不扩容；基础盘已 >= 该值则不处理。容器不受影响。
 
-限制：根分区必须是最后一个分区且为 ext4（xfs/btrfs 只扩分区不扩文件系统，并记录警告）；任何失败只告警并按原样启动。已扩容启动过快照的镜像不要再改成 `off`（文件系统会超出设备）。该大小只是虚拟大小，实际占用随客户机写入增长（COW 位于存储区）。
+限制：根分区必须是最后一个分区且为主分区（GPT，或 MBR/dos 的主分区 1-4；扩展分区容器与逻辑分区会被跳过并告警）。文件系统：ext2/3/4（`e2fsck` + `resize2fs`）、xfs（在加载器内临时以读写方式挂载后执行 `xfs_growfs`）、btrfs（`btrfs filesystem resize max`）；其他文件系统只扩分区不扩文件系统（告警）。任何失败只告警并按原样启动。已扩容启动过快照的镜像不要再改成 `off`（文件系统会超出设备）。该大小只是虚拟大小，实际占用随客户机写入增长（COW 位于存储区）。
 
 ### 9.6 首次启动初始化对话框与时钟（`guest:`、`clock:`）
 

@@ -86,3 +86,47 @@ func TestBootGrowsRoot(t *testing.T) {
 		t.Fatalf("origin not extended:\n%s", c)
 	}
 }
+
+func growResp(label, fs, extra string) func(string) (string, bool) {
+	return func(l string) (string, bool) {
+		switch {
+		case strings.HasPrefix(l, "sfdisk -d"):
+			return "label: " + label + "\n" + extra, true
+		case strings.HasPrefix(l, "kpartx -a"):
+			return "add map d1 (1)\nadd map d2 (2)\n", true
+		case strings.HasPrefix(l, "blkid"):
+			return fs + "\n", true
+		case strings.HasPrefix(l, "mktemp"):
+			return "/tmp/omloader-grow.X\n", true
+		}
+		return "", false
+	}
+}
+
+func TestGrowRootXfsBtrfsMBR(t *testing.T) {
+	for fs, want := range map[string]string{"xfs": "xfs_growfs /tmp/omloader-grow.X", "btrfs": "btrfs filesystem resize max /tmp/omloader-grow.X"} {
+		r := &DryRunner{Respond: growResp("dos", fs, "/dev/d2 : start=2048, size=100, type=83\n")}
+		var w bytes.Buffer
+		if p := (Options{}).growRoot(r, "/dev/mapper/d", 2, 2, &w); len(p) != 2 {
+			t.Fatal(fs, w.String())
+		}
+		c := strings.Join(r.Cmds, "\n")
+		i, j, k := strings.Index(c, "sfdisk --no-reread"), strings.Index(c, "mount /dev/mapper/d2"), strings.Index(c, want)
+		u := strings.Index(c, "umount /tmp/omloader-grow.X")
+		if sgd := strings.Contains(c, "sgdisk"); sgd || i < 0 || !(i < j && j < k && k < u) {
+			t.Errorf("%s: bad sequence\n%s", fs, c)
+		}
+	}
+	// MBR extended container / logical: skipped, nothing touched
+	for _, tc := range []struct {
+		idx   int
+		extra string
+	}{{2, "/dev/d2 : start=2048, size=100, type=5\n"}, {5, ""}} {
+		r := &DryRunner{Respond: growResp("dos", "ext4", tc.extra)}
+		var w bytes.Buffer
+		n := tc.idx
+		if (Options{}).growRoot(r, "/dev/mapper/d", tc.idx, n, &w) != nil || strings.Contains(strings.Join(r.Cmds, "\n"), "kpartx -d") || !strings.Contains(w.String(), "booting unchanged") {
+			t.Errorf("idx %d: %s %v", tc.idx, w.String(), r.Cmds)
+		}
+	}
+}

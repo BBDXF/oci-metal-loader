@@ -14,7 +14,7 @@ RUN if [ "$KERNEL_SUITE" = backports ]; then \
       printf 'Types: deb\nURIs: %s\nSuites: %s-backports\nComponents: main non-free-firmware\nSigned-By: /usr/share/keyrings/debian-archive-keyring.gpg\n' "$DEBIAN_MIRROR" "$DEBIAN_RELEASE" > /etc/apt/sources.list.d/backports.sources; fi
 RUN apt-get update && apt-get install -y --no-install-recommends \
       systemd systemd-sysv systemd-resolved udev dbus kmod \
-      util-linux e2fsprogs exfatprogs ntfs-3g xfsprogs squashfs-tools lvm2 dmsetup kpartx kexec-tools qemu-utils xz-utils \
+      util-linux e2fsprogs exfatprogs ntfs-3g xfsprogs btrfs-progs squashfs-tools lvm2 dmsetup kpartx kexec-tools qemu-utils xz-utils \
       parted gdisk fdisk cryptsetup \
       iproute2 iputils-ping ca-certificates curl iwd wireless-regdb \
       $( [ "$KERNEL_SUITE" = backports ] || echo linux-image-amd64 firmware-amd-graphics firmware-intel-graphics firmware-bnx2 firmware-bnx2x firmware-misc-nonfree firmware-realtek ) firmware-linux-free \

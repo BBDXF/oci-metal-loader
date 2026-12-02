@@ -79,3 +79,25 @@ func Human(n int64) string {
 	}
 	return fmt.Sprintf("%.1f%ciB", f, u[i])
 }
+
+// Space warning thresholds for a boot (warn only; the hard refusal stays snapshot.retention.min_free_percent).
+const (
+	WarnFreeBytes = 1 << 30 // warn when the store has less than 1 GiB free ...
+	WarnFreePct   = 5.0     // ... or less than 5% free
+)
+
+// SpaceWarning returns a warning text when the snapshot store holding path is nearly full ("" = fine or unknown).
+// The COW layer is sparse and only grows as the guest writes, so this never blocks a boot. In store-file mode path is
+// inside the mounted store ext4 image, so the free space measured is the one inside the store file (the host
+// partition is preallocated and irrelevant).
+func SpaceWarning(path string, fn StatfsFunc) string {
+	total, free, pct, err := FreePercent(path, fn)
+	if err != nil {
+		return ""
+	}
+	if free < WarnFreeBytes || pct < WarnFreePct {
+		return fmt.Sprintf("warning: snapshot store %s is nearly full (%s free of %s, %.1f%%); the guest's writes land in a sparse COW there and may fail with I/O errors; free space (omloader snapshot prune / gc) or enlarge the store (in store-file mode the free space inside the store file counts, not the host partition)",
+			path, Human(int64(free)), Human(int64(total)), pct)
+	}
+	return ""
+}
