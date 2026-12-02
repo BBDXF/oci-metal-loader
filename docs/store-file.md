@@ -28,7 +28,7 @@ storage:
       glob: [/omloader/store.img, /omloader/*.dat, /omloader/*.img, /ventoy/*.dat]  # in this order; label must be OMLOADER
       host_match: {label: "", uuid: ""}            # empty = the loader data partition (VTOYDATA, else the ISO partition); label/uuid restrict it
       auto_create: true                           # no store found + host writable: create omloader/store.img at boot
-      size: 20G                                   # size of the auto-created store and `omloader store create` default
+      size: 40G                                   # size of the auto-created store and `omloader store create` default
       prealloc: auto                              # auto: yes on exFAT/vfat (no sparse files), no elsewhere
 ```
 
@@ -40,7 +40,7 @@ Kernel command line: `omloader.store=off` = never attach a store file (maintenan
 
 Run these in the loader (they need root only for mkfs/loop on a block device; plain files need none). The host partition is mounted at `/mnt/images`.
 
-    omloader store create --path /mnt/images/omloader/store.img --size 20G [--label OMLOADER] [--prealloc auto|yes|no] [--force]
+    omloader store create --path /mnt/images/omloader/store.img --size 40G [--label OMLOADER] [--prealloc auto|yes|no] [--force]
     omloader store info   --path FILE      # host fs, size, allocated, label, uuid, state clean|dirty|errors, attached loop device
     omloader store check  --path FILE      # e2fsck -n; refuses while the loader has the file attached (--release detaches it)
     omloader store grow   --path FILE --size 30G [--release]   # offline: extend the file, e2fsck -fp, resize2fs. No shrinking.
@@ -92,7 +92,7 @@ Ventoy persistence uses ext4 image files (`*.dat`, created with `CreatePersisten
   every other candidate was skipped are in the loader log, `omloader store find` (stderr) and the TUI Storage page.
 - **Auto-create:** with no OMLOADER partition and no valid store file the loader creates `omloader/store.img` (ext4, label OMLOADER, same code as
   `omloader store create`) in the **background** (`omloader-store-create.service`, writes `store.img.new`, renames when done; the TUI never waits), printing `OMLOADER_LOADER: creating store ... N GiB`. Size = `storage.snapshots.store_file.size`
-  (default `20G`; unrelated to the download-cache limit `cache.max_size_gb`). Config is read from `omloader/boot.yaml` on the data partition, else built-in defaults.
+  (default `40G`; unrelated to the download-cache limit `cache.max_size_gb`). Config is read from `omloader/boot.yaml` on the data partition, else built-in defaults.
 - **Guards (never fatal, fall back to RAM only):** skipped with `auto_create: false` or `omloader.store=off`; skipped if the host is read-only
   (NTFS dirty/hibernated: Windows fast startup/hibernation → shut down fully); needs free space >= size + 1 GiB, otherwise the size shrinks to what fits
   if that is >= 4 GiB, else skipped; idempotent (an existing store is reused; a leftover `.new` from an interrupted creation is deleted; an

@@ -131,7 +131,7 @@ Docker/OCI 镜像（`pull docker:`、`import oci-*`、`type: oci`）是**实验�
 
 均为建议而非硬性规定。涉及真实硬件的说法标注 *（未测试）*。
 
-**存储容量**：约 `虚拟机数 × 20G × 1.5 ÷ 0.9`（1 台≈40G，2 台≈80G，4 台≈150G）；自动创建的 `store.img` 只有 20G。详见 [docs/INSTALL.zh-CN.md](docs/INSTALL.zh-CN.md)“OMLOADER 分区 / store.img 容量建议”。
+**存储容量**：约 `虚拟机数 × 20G × 1.5 ÷ 0.9`（1 台≈40G，2 台≈80G，4 台≈150G）；自动创建的 `store.img` 默认 40G。详见 [docs/INSTALL.zh-CN.md](docs/INSTALL.zh-CN.md)“OMLOADER 分区 / store.img 容量建议”。
 
 **U 盘目录布局**（完整说明见 [docs/INSTALL.zh-CN.md](docs/INSTALL.zh-CN.md)“U 盘上”一节）：
 

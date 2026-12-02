@@ -17,11 +17,11 @@ mirror_policy:
 # network: {proxy: "http://proxy.lan:3128", no_proxy: ".lan"}
 # cache: {path: /OMLOADER/cache, offline: auto}
 # Store-file mode: keep snapshots/data in an ext4 image on the (exFAT/NTFS) data partition instead of a Linux partition.
-# Create it with `omloader store create --path /mnt/images/omloader/store.img --size 20G`.
+# Create it with `omloader store create --path /mnt/images/omloader/store.img --size 40G`.
 # storage:
 #   snapshots:
 #     store_file:
 #       glob: [/omloader/store.img, /omloader/*.dat, /omloader/*.img, /ventoy/*.dat]
 #       host_match: {label: ""}
-#       size: 20G
+#       size: 40G
 #       prealloc: auto

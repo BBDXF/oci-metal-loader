@@ -196,7 +196,7 @@ func TestStoreFileConfigDefaultsAndValidation(t *testing.T) {
 		t.Fatal(err)
 	}
 	sf := r.Config.Storage.Snapshots.StoreFile
-	if !sf.Enabled || sf.HostMatch.Label != "" || sf.Prealloc != "auto" || len(sf.Glob) != 4 || sf.Glob[0] != "/omloader/store.img" || sf.Glob[3] != "/ventoy/*.dat" || !sf.AutoCreate || sf.Size != "20G" {
+	if !sf.Enabled || sf.HostMatch.Label != "" || sf.Prealloc != "auto" || len(sf.Glob) != 4 || sf.Glob[0] != "/omloader/store.img" || sf.Glob[3] != "/ventoy/*.dat" || !sf.AutoCreate || sf.Size != "40G" {
 		t.Fatalf("%+v", sf)
 	}
 	p := filepath.Join(t.TempDir(), "c.yaml")

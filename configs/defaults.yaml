@@ -15,7 +15,7 @@ storage:
       glob: [/omloader/store.img, /omloader/*.dat, /omloader/*.img, /ventoy/*.dat]   # in this order; first ext4 file labelled OMLOADER wins
       host_match: {label: "", uuid: ""}            # empty = the loader data partition (VTOYDATA, else the ISO partition); label/uuid restrict it
       auto_create: true              # no OMLOADER partition/file found + host writable: create omloader/store.img at boot
-      size: 20G                      # size of the auto-created store (also `store create` default); shrunk to what fits if >= 4G
+      size: 40G                      # size of the auto-created store (also `store create` default); shrunk to what fits if >= 4G
       prealloc: auto                 # auto: yes on exfat/vfat (no sparse files), no elsewhere
 snapshot:
   max_chain_depth: 5

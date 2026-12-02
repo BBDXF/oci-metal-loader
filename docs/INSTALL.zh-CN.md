@@ -57,7 +57,7 @@
 │   ├── sources.yaml              [zip] 镜像源/镜像站（合并到内置目录之上）
 │   ├── console.conf              [你] 可选：font=NAME，指定 Linux 控制台字体
 │   ├── last-boot                 [加载器] 上次启动的镜像/快照（3 行），由 TUI 写入（`boot.remember_last`）
-│   └── store.img                 [加载器] ext4 存储文件（卷标 OMLOADER）；没有存储时首次启动在后台自动创建（20G）
+│   └── store.img                 [加载器] ext4 存储文件（卷标 OMLOADER）；没有存储时首次启动在后台自动创建（40G）
 ├── schema/                       [zip] JSON schema（omloader、image、sources）
 ├── examples/                     [zip] omloader.yaml、ubuntu-24.04/image.yaml
 └── README-FIRST.txt              [zip]
@@ -71,7 +71,7 @@
 
 | 方式 | 做法 | 说明 |
 |---|---|---|
-| A. **存储文件**（最简单） | 保留 Ventoy 的单个分区，镜像放进 `omloader/images/`。其余什么都不用做：首次启动时加载器会在后台自动创建 `omloader/store.img`（`storage.snapshots.store_file.auto_create`，20G）。也可在加载器里手工创建：`omloader store create --path /mnt/images/omloader/store.img --size 20G`（或 TUI 的 Storage 页）。 | 不需要 Linux 分区。exFAT 不支持稀疏文件，文件会被完整分配。见 [store-file.md](store-file.md)。 |
+| A. **存储文件**（最简单） | 保留 Ventoy 的单个分区，镜像放进 `omloader/images/`。其余什么都不用做：首次启动时加载器会在后台自动创建 `omloader/store.img`（`storage.snapshots.store_file.auto_create`，20G）。也可在加载器里手工创建：`omloader store create --path /mnt/images/omloader/store.img --size 40G`（或 TUI 的 Storage 页）。 | 不需要 Linux 分区。exFAT 不支持稀疏文件，文件会被完整分配。见 [store-file.md](store-file.md)。 |
 | B. **`OMLOADER` 分区**（最稳） | 增加一个卷标为 `OMLOADER` 的 ext4（也接受 xfs/btrfs）分区（如 `mkfs.ext4 -L OMLOADER /dev/sdX3`；可在 Ventoy2Disk 的 *选项 → 分区设置 → 保留空间* 里预留）。 | 少一层文件系统；真正的 `OMLOADER` 分区总是优先于存储文件。 |
 | C. **都不要** | 自动创建被禁用/无法进行（`auto_create: false`、宿主只读、空间不足）。 | 快照/缓存只在内存里，关机即丢（日志里会显示 `SNAPOK=0`）。适合试用。 |
 
@@ -85,7 +85,7 @@
 | 2 | 40G | 60G | 67G | **80G** |
 | 4 | 80G | 120G | 134G | **150G** |
 
-原因：每台虚拟机用 dm-snapshot，其 COW 文件（`snapshots/<image>/<id>.cow`）最大可长到扩容后的虚拟大小（`vm_root_size`）；每个快照/分支各有一份 COW；数据卷和下载缓存（`cache/`）也在存储里。COW 在 ext4/xfs/btrfs 上是稀疏文件，所以每台 20G 是最坏情况，轻度使用远小于此。基础镜像（`base.raw`、`rootfs.squashfs`）放在**数据分区**的 `omloader/images/`，不占存储（仅在没有数据分区时才放进存储）。`snapshot flatten` 会把新镜像（最大为扩容后大小，如 20G）写进 images 目录，`export --raw/--qcow2/--squashfs` 写到你指定的路径：请在目标位置预留空间，而不是存储里。自动创建的 `store.img` 默认 **20G，只够约 1 台轻度使用的虚拟机**。首次启动前可在 `omloader/boot.yaml` 设 `storage.snapshots.store_file.size: 80G`，或手工创建：`omloader store create --path /mnt/images/omloader/store.img --size 80G`（TUI Storage 页有扩容向导，见 [store-file.md](store-file.md)）。exFAT 上文件会被完整分配，需要 U 盘有同样多的剩余空间。
+原因：每台虚拟机用 dm-snapshot，其 COW 文件（`snapshots/<image>/<id>.cow`）最大可长到扩容后的虚拟大小（`vm_root_size`）；每个快照/分支各有一份 COW；数据卷和下载缓存（`cache/`）也在存储里。COW 在 ext4/xfs/btrfs 上是稀疏文件，所以每台 20G 是最坏情况，轻度使用远小于此。基础镜像（`base.raw`、`rootfs.squashfs`）放在**数据分区**的 `omloader/images/`，不占存储（仅在没有数据分区时才放进存储）。`snapshot flatten` 会把新镜像（最大为扩容后大小，如 20G）写进 images 目录，`export --raw/--qcow2/--squashfs` 写到你指定的路径：请在目标位置预留空间，而不是存储里。自动创建的 `store.img` 默认 **40G，够约 1 台虚拟机**。首次启动前可在 `omloader/boot.yaml` 设 `storage.snapshots.store_file.size: 80G`，或手工创建：`omloader store create --path /mnt/images/omloader/store.img --size 80G`（TUI Storage 页有扩容向导，见 [store-file.md](store-file.md)）。exFAT 上文件会被完整分配，需要 U 盘有同样多的剩余空间。
 
 **哪个分区是数据分区？** 1. 内核参数 `omloader.data=LABEL=x|UUID=x|/dev/x` 指定的分区；2. 卷标为 `VTOYDATA` 的分区；3. 否则就是**存放 ISO 文件的那个分区**，不管卷标是什么（例如 `VHDX`），无需改名。
 **NTFS** 处处可用，包括存放 ISO 的分区：第一阶段优先用内核驱动（`ntfs3`，否则 7.x 的 `ntfs`），失败再回退 ntfs-3g（FUSE）。若 Windows 让卷处于休眠（快速启动）或脏状态，则以**只读**挂载（镜像可用，其上的存储文件不可用）。
@@ -253,7 +253,7 @@ VM 客户系统通过 `kexec` 启动，关机时无法卸载存储，所以下�
 | `…store_file.glob` | 列表 | `[/omloader/store.img, /omloader/*.dat, /omloader/*.img, /ventoy/*.dat]` | 宿主分区内的匹配模式，按此顺序，先匹配者胜；只有 ext4 卷标为 `OMLOADER` 的文件才算（`e2label` 或 `CreatePersistentImg.sh -l OMLOADER`）；Ventoy 的 `vtoycow` 文件会被忽略。 |
 | `…store_file.auto_create` | 布尔 | `true` | 没有 OMLOADER 分区/文件且宿主可写时，启动时自动创建 `omloader/store.img`（只读、`omloader.store=off`、剩余空间不足 大小+1 GiB 时跳过；≥ 4G 时缩小到可用空间）。 |
 | `…store_file.host_match.label` / `.uuid` | 字符串 | `""` / `""` | 可选：限制哪个数据分区可存放该文件（空 = 数据分区：VTOYDATA，否则是存放 ISO 的分区；uuid 优先于卷标；不匹配则不搜索存储文件）。 |
-| `…store_file.size` | 大小 | `20G` | 自动创建的存储文件大小，也是 `omloader store create` 的默认大小（与下载缓存 `cache.max_size_gb` 无关）。 |
+| `…store_file.size` | 大小 | `40G` | 自动创建的存储文件大小，也是 `omloader store create` 的默认大小（与下载缓存 `cache.max_size_gb` 无关）。 |
 | `…store_file.prealloc` | `auto`\|`yes`\|`no` | `auto` | `auto` = exFAT/vfat 上完整分配（无稀疏文件），其他文件系统为稀疏。 |
 
 **`snapshot`、`verify`**
@@ -583,4 +583,4 @@ Docker/OCI 镜像是实验性功能（默认开启；需要带 systemd 或 shell
 
 ### 常见问题：TUI 显示 "store RAM only"
 
-TUI 在此状态下打开时会弹出一次 "RAM mode" 提示（Enter 或 Esc 关闭；自动启动倒计时期间不弹）。快照只在内存中，断电即失。优先级：`OMLOADER` 分区 > 存储文件（`omloader/store.img`、`omloader/*.dat|*.img`、`ventoy/*.dat`，ext4 卷标必须为 `OMLOADER`）> 内存。默认首次启动时加载器会在后台自动创建 `omloader/store.img`（`storage.snapshots.store_file.size`，20G；不阻塞 TUI，下次启动才使用，启动镜像会取消创建）。以下情况不会创建：宿主只读（Windows 快速启动/休眠导致的 NTFS → 请完全关机）、剩余空间 < 4G + 1G、`auto_create: false`、`omloader.store=off`。原因见 Storage 页面/加载器日志，详见 [store-file.md](store-file.md)。
+TUI 在此状态下打开时会弹出一次 "RAM mode" 提示（Enter 或 Esc 关闭；自动启动倒计时期间不弹）。快照只在内存中，断电即失。优先级：`OMLOADER` 分区 > 存储文件（`omloader/store.img`、`omloader/*.dat|*.img`、`ventoy/*.dat`，ext4 卷标必须为 `OMLOADER`）> 内存。默认首次启动时加载器会在后台自动创建 `omloader/store.img`（`storage.snapshots.store_file.size`，40G；不阻塞 TUI，下次启动才使用，启动镜像会取消创建）。以下情况不会创建：宿主只读（Windows 快速启动/休眠导致的 NTFS → 请完全关机）、剩余空间 < 4G + 1G、`auto_create: false`、`omloader.store=off`。原因见 Storage 页面/加载器日志，详见 [store-file.md](store-file.md)。
