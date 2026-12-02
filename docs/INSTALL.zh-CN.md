@@ -48,7 +48,7 @@
 
 **唯一的文件夹：** 一切都在数据分区根目录的 `omloader/` 里：`omloader/omloader-<版本>.iso`、`boot.yaml`、`sources.yaml`、`images/`、`store.img`。只有 `ventoy/ventoy.json` 在外面（它是 Ventoy 自己的文件）。
 **哪个分区是数据分区？** 1. 内核参数 `omloader.data=LABEL=x|UUID=x|/dev/x` 指定的分区；2. 卷标为 `VTOYDATA` 的分区；3. 否则就是**存放 ISO 文件的那个分区**，不管卷标是什么（例如 `VHDX`），无需改名。
-**NTFS** 处处可用，包括存放 ISO 的分区：第一阶段自带 ntfs-3g（FUSE），因为加载器所用的 Debian trixie 6.12 内核不使用 `ntfs3`（一律走 ntfs-3g）。若 Windows 让卷处于休眠（快速启动）或脏状态，则以**只读**挂载（镜像可用，其上的存储文件不可用）。
+**NTFS** 处处可用，包括存放 ISO 的分区：第一阶段优先用内核驱动（`ntfs3`，否则 7.x 的 `ntfs`），失败再回退 ntfs-3g（FUSE）。若 Windows 让卷处于休眠（快速启动）或脏状态，则以**只读**挂载（镜像可用，其上的存储文件不可用）。
 
 ## 4. 首次启动
 
@@ -343,7 +343,7 @@ guest_defaults:
 
 ### 9.5 虚拟机根盘大小（`vm_root_size`）
 
-`lxd-vm` 客户机的根是一个与镜像磁盘等大的 dm-snapshot（如 Ubuntu 桌面版仅 4G 且几乎已满）。启动时加载器把 snapshot 的 origin 扩展到 `vm_root_size`（默认 `20G`；基础文件不会被修改，COW 仍为稀疏文件），移动 GPT 备份头，扩展最后一个分区，并对 ext4 执行 `e2fsck -fp` + `resize2fs`。可在 `guest_defaults.vm_root_size` 设置，或在 `image.yaml` 中按镜像设置 `vm_root_size:`（优先）。`0`/`off`/`keep` = 不扩容；基础盘已 >= 该值则不处理。容器不受影响。
+`lxd-vm` 客户机的根是一个与镜像磁盘等大的 dm-snapshot（如 Ubuntu 桌面版仅 4G 且几乎已满）。启动时加载器把 snapshot 的 origin 扩展到 `vm_root_size`（默认 `20G`；基础文件不会被修改，COW 仍为稀疏文件），移动 GPT 备份头，扩展最后一个分区，并对 ext4 执行 `e2fsck -fp` + `resize2fs`（xfs：`xfs_growfs`，btrfs：`btrfs filesystem resize`；MBR 逻辑分区会跳过并警告）。可在 `guest_defaults.vm_root_size` 设置，或在 `image.yaml` 中按镜像设置 `vm_root_size:`（优先）。`0`/`off`/`keep` = 不扩容；基础盘已 >= 该值则不处理。容器不受影响。
 
 限制：根分区必须是最后一个分区且为主分区（GPT，或 MBR/dos 的主分区 1-4；扩展分区容器与逻辑分区会被跳过并告警）。文件系统：ext2/3/4（`e2fsck` + `resize2fs`）、xfs（在加载器内临时以读写方式挂载后执行 `xfs_growfs`）、btrfs（`btrfs filesystem resize max`）；其他文件系统只扩分区不扩文件系统（告警）。任何失败只告警并按原样启动。已扩容启动过快照的镜像不要再改成 `off`（文件系统会超出设备）。该大小只是虚拟大小，实际占用随客户机写入增长（COW 位于存储区）。
 
@@ -525,7 +525,7 @@ Boot: omloader boot --image <image> [--snapshot current|base|<label>] [--ephemer
 - **虚拟机里启动后控制台分辨率变低（如 1920x1080 -> 1280x800）。** 虚拟机的显示驱动替换了固件帧缓冲。请选择 GRUB 菜单项「safe display」（`nomodeset`），或在虚拟机里固定视频模式；真机上由原生驱动选择模式。详见 [ventoy.md](ventoy.md)。
 - **GPU 初始化错误 / 黑屏（如 AMD 上的 `fatal error during GPU init`）。** ISO 在 live 根文件系统中内置 amdgpu（`firmware-amd-graphics`）、Intel i915 GuC/HuC（`firmware-intel-graphics`）、bnx2/bnx2x 网卡、Realtek、Intel 无线及 misc 固件；NVIDIA 使用免固件的 nouveau/efifb。绕过办法：在 GRUB 选择「safe display (nomodeset)」，或在内核参数中加 `nomodeset` / `amdgpu.modeset=0`；控制台仍可通过固件帧缓冲工作。反馈问题：进入 shell（`S`）后发送 `dmesg | grep -i -E 'amdgpu|firmware'` 的输出。
 - **Secure Boot。** 不支持（没有签名的 shim/内核）。请在固件设置里关闭。
-- **NTFS。** 加载器不依赖内核 `ntfs3`；NTFS 分区（包括存放 ISO 的分区）通过第一阶段自带的 ntfs-3g（FUSE）挂载。若 Windows 让卷处于休眠（快速启动）或脏状态，则以**只读**挂载：镜像可读，但其上的存储文件不可用（快照只在内存里）。请彻底关闭 Windows（`shutdown /s /t 0`）或运行 `chkdsk`。
+- **NTFS。** NTFS 分区（包括存放 ISO 的分区）由第一阶段优先用内核驱动（`ntfs3`，否则 `ntfs`）挂载，失败再回退 ntfs-3g（FUSE）。若 Windows 让卷处于休眠（快速启动）或脏状态，则以**只读**挂载：镜像可读，但其上的存储文件不可用（快照只在内存里）。请彻底关闭 Windows（`shutdown /s /t 0`）或运行 `chkdsk`。
 - **exFAT 与稀疏文件。** exFAT 不能创建稀疏文件，所以 `store create` 和 `ext4-file` 数据卷会立即占满全部大小（20G 以上会很慢）；vfat 文件限制 < 4 GiB。可以减小 `--size`，或改用 `OMLOADER` ext4 分区。
 - **关机后快照消失。** 没有找到存储（日志里 `SNAPOK=0`）：创建存储文件或 `OMLOADER` 分区（[第 3 节](#3-把-iso-放到-ventoy-盘)）。
 - **VM 客户系统：`update-grub`/ESP 报错。** 客户的 `/boot/efi` 刻意不挂载（`boot.vm_fix_esp_fstab`）：客户系统由 `kexec` 启动，从不使用 ESP；要写入 ESP 的工具无处可写。

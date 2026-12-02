@@ -10,9 +10,9 @@ English | [简体中文](README.zh-CN.md)
 
 ## Download
 
-Get the single bundle `omloader-<version>.zip` (+ `SHA256SUMS`, the static binary) from the [Releases page](https://github.com/BBDXF/oci-metal-loader/releases) and verify it with `sha256sum -c --ignore-missing SHA256SUMS`. The zip root = the root of the Ventoy data partition (UEFI, Secure Boot off): **install** = extract it there and merge `ventoy/ventoy.json.example` into `ventoy/ventoy.json`; **upgrade** = overwrite only `omloader/omloader-mini.iso`, `omloader/inject/` and `ventoy/ventoy_grub.cfg` (never `images/`, `store.img`, `boot.yaml`). Or build it: `make iso payload bundle` ([build/README.md](build/README.md)).
+Get the single bundle `omloader-<version>.zip` (+ `SHA256SUMS`, `omloader-<version>-packages.txt`, the static `linux-amd64` tarball) from the [Releases page](https://github.com/BBDXF/oci-metal-loader/releases) and verify it with `sha256sum -c --ignore-missing SHA256SUMS`. The zip root = the root of the Ventoy data partition (UEFI, Secure Boot off): **install** = extract it there and merge `ventoy/ventoy.json.example` into `ventoy/ventoy.json`; **upgrade** = overwrite only `omloader/omloader-mini.iso`, `omloader/inject/` and `ventoy/ventoy_grub.cfg` (never `images/`, `store.img`, `boot.yaml`). Or build it: `make iso payload bundle` ([build/README.md](build/README.md)).
 
-`omloader.iso` is a UEFI loader that sits on a [Ventoy](https://github.com/ventoy/Ventoy) drive (or boots on its own). Put **LXD VM (whole-disk) and container images** on the drive,
+`omloader` is a UEFI loader (base ISO `omloader-mini.iso` + one payload, see [docs/ventoy.md](docs/ventoy.md)) that sits on a [Ventoy](https://github.com/ventoy/Ventoy) drive (or boots on its own). Put **LXD VM (whole-disk) and container images** on the drive,
 pick one, and it runs directly on the real hardware: **no installation, no hypervisor**, with VM-style snapshots and data that survives reboots.
 
 > **Alpha.** Everything is tested in QEMU/OVMF only — not on real hardware yet. See [Status](#status).
@@ -31,7 +31,7 @@ pick one, and it runs directly on the real hardware: **no installation, no hyper
 ## How it works
 
 ```
-Ventoy / UEFI → GRUB → loader (Debian live: systemd, networkd, tools)
+Ventoy → F6 menu (ventoy_grub.cfg): base ISO (mini, or Debian live 13) + omloader payload → loader (systemd, networkd, tools)
                           ├─ LXD VM image        → dm-snapshot stack over base.raw → kexec → the guest's own kernel
                           └─ LXD container image → squashfs + overlayfs upper       → switch-root → the container's init
 snapshots / data / cache → ext4 store (a partition, or an ext4 file on exFAT/NTFS)
@@ -83,7 +83,7 @@ Prefer menus? Run `omloader tui` ([docs/tui.md](docs/tui.md)).
 | `type` | What it is | Kernel | Snapshots | Main limits |
 |---|---|---|---|---|
 | `lxd-vm` | LXD *VM* image: a whole-disk image (`disk.qcow2` is converted to `base.raw` on import). "VM" names the format — nothing is virtualised. | the image's own (`kexec`) | `dm-snapshot` COW files | UEFI + GPT, root filesystem ext4 or xfs with `/boot` holding the kernel and initrd; no LVM/LUKS root; guest must use an initramfs the loader can extend (verified only on Debian/initramfs-tools guests); no independent data volumes; default accounts only (`oci`/`Oci123`, sudo, root, autologin — public password, see below), no clean unmount |
-| `lxd-container` | LXD *container* image: `rootfs.squashfs` (+ `metadata.yaml`) | the loader's (7.3, trixie-backports), modules bind-mounted into the guest | `overlayfs` upper layers | needs a Linux root with an init; hardware support is whatever the loader's kernel offers; default console accounts are provisioned at boot (autologin: systemd and busybox-init guests; others get a busybox debug shell); data volumes `dir` / `ext4-file` |
+| `lxd-container` | LXD *container* image: `rootfs.squashfs` (+ `metadata.yaml`) | the loader's (mini: 7.3, trixie-backports), modules bind-mounted into the guest | `overlayfs` upper layers | needs a Linux root with an init; hardware support is whatever the loader's kernel offers; default console accounts are provisioned at boot (autologin: systemd and busybox-init guests; others get a busybox debug shell); data volumes `dir` / `ext4-file` |
 | `oci` | Docker/OCI image — **EXPERIMENTAL, on by default** (switch off: `experimental.oci_images: false`) | the loader's | `overlayfs` | needs images with systemd or a shell; no port mapping; proxy support uneven; application images usually have no init or login |
 
 Common to all types: the base image is read-only and checksummed, snapshots are never modified by booting (a snapshot boots as a throwaway layer), Linux guests only (use Ventoy for Windows),
@@ -124,7 +124,7 @@ What is missing or unverified: real hardware (testing postponed), LUKS/LVM guest
 
 **Hostname:** every guest (container, VM, OCI) gets the image name as hostname (`vm-ubuntu-noble`, not `distrobuilder-<uuid>`); change or disable it with `guest_defaults.hostname` (`image` | `keep` | a name) or `runtime.hostname` in `image.yaml`.
 
-**Limitations:** UEFI **Secure Boot is not supported** and must be disabled. omloader is deliberately bound to Ventoy: put `omloader.iso` on a Ventoy stick (there is no `omloader install`).
+**Limitations:** UEFI **Secure Boot is not supported** and must be disabled. omloader is deliberately bound to Ventoy: install the bundle on a Ventoy stick (there is no `omloader install`).
 Docker/OCI images (`pull docker:`, `import oci-*`, `type: oci`) are **EXPERIMENTAL and on by default**: they need images with systemd or a shell, there is no port mapping, and proxy handling is uneven (they are application images, not systems). Switch it off with `experimental.oci_images: false` in `omloader.yaml`, `OML_EXPERIMENTAL=off`, or `omloader.experimental=off` on the kernel command line. Details and the full list of limitations: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 
 ## Best practices
@@ -159,10 +159,6 @@ Partition 2 (optional, recommended): ext4, label OMLOADER   -> /mnt/snap in the 
 └── omloader/                        optional config copies (boot.yaml, sources.yaml, console.conf)
 ```
 
-**Bases and payload**
-- Keep **mini** as the default base; use a Debian live ISO only when mini lacks firmware for your hardware (live has the full firmware set) *(untested)*. Details: [docs/ventoy.md](docs/ventoy.md).
-- One payload file; keep its version equal to the mini ISO (rebuild together: `make iso payload`). Verify downloads with `sha256sum`.
-
 **Base: omloader-mini.iso vs. a Debian live ISO**
 
 Releases ship one bundle zip (`omloader-mini.iso` + payload + config); a Debian live ISO is downloaded by you. Mechanics: [docs/ventoy.md](docs/ventoy.md).
@@ -176,7 +172,7 @@ Releases ship one bundle zip (`omloader-mini.iso` + payload + config); a Debian 
 | Tools | ships kexec, qemu-img, kpartx, sgdisk | payload adds them where missing |
 | Kernel | 7.3 from trixie-backports | Debian 13, 6.12 (older than mini's) |
 | Firmware | selected set only, 20260916 from trixie-backports: firmware-linux-free, amd/intel graphics, bnx2/bnx2x, misc-nonfree, realtek (no iwlwifi/atheros/brcm Wi-Fi) | Debian live's own firmware set |
-| NTFS data partition | in-kernel `ntfs` driver (7.x replaced ntfs3; ntfs-3g fallback) | ntfs-3g early in boot (store mapping untested) |
+| NTFS data partition | in-kernel driver (`ntfs3`, else `ntfs` on 7.x; ntfs-3g fallback) | ntfs-3g early in boot (store mapping untested) |
 
 *Missing firmware in mini:* put the files into `<data>/omloader/firmware/` (same paths as `/lib/firmware`). At boot they are overlaid read-only on `/lib/firmware` and drivers that logged `Direct firmware load ... failed` are reloaded once. GPU drivers (amdgpu, i915, nouveau, xe, radeon) are never reloaded, so their firmware must be in the ISO, not in this folder.
 
@@ -190,13 +186,33 @@ Releases ship one bundle zip (`omloader-mini.iso` + payload + config); a Debian 
 
 *Limits:* Debian only (Ubuntu casper is unsupported: its initrd lacks exfat); F6 only, not in the Ventoy main list.
 
-**Snapshot storage: `store.img` or an `OMLOADER` partition**
-- `store.img` on the exFAT/NTFS data partition works for **both VM and container** guests. It suits a single Ventoy partition: no repartitioning.
-- For long-term use an **`OMLOADER` ext4 partition** is recommended for robustness and performance (journal, power loss, no exFAT preallocation, easier space management) — not for compatibility.
-- Create it by reserving space at the end of the stick when installing Ventoy (Ventoy2Disk "reserve space"), then `mkfs.ext4 -L OMLOADER /dev/sdX3`; or use a second disk. The loader finds it by label on any disk and mounts it at `/mnt/snap`.
-- It holds everything that *changes*: snapshot layers (COW / overlay upper), data volumes and the download cache. The exFAT data partition keeps what is *static*: ISOs, payload, `boot.yaml`, and the images' base files (`base.raw`/`base.squashfs`; never written).
-- Sizing (recommendation): base files on exFAT are stored fully (exFAT has no sparse files), so count each VM image at its full virtual size (several GiB; the loader grows the root to `vm_root_size`, default 20G, but only inside the sparse COW, not in the base file) and containers at their squashfs size (hundreds of MiB to ~1-2 GiB). The OMLOADER partition needs, per image, the expected change (written data in VM COW layers; overlay uppers for containers) per snapshot, plus 20-30 % headroom for cache and data volumes. A VM root that fills its 20G virtual disk needs up to 20G of COW. With `store.img` the same space comes out of the exFAT partition, and a preallocated store takes its full size immediately.
-- Example, 64 GB stick *(sizes illustrative, untested)*: data partition ~28 GB (ISOs ~2 GB, payload < 100 MB, 3-4 images at 3-8 GB each), OMLOADER ext4 ~32 GB, ~4 GB unallocated reserve. 128 GB: ~48 GB data / ~76 GB OMLOADER. Keep a few GiB free; a full COW layer breaks the guest.
+**Choosing the base**
+- Use **mini** (default): it is the tested base and carries the newer kernel (7.3, trixie-backports; `KERNEL_SUITE=stable` builds 6.12) and firmware 20260916. Switch to a Debian live 13 ISO only when hardware needs firmware mini lacks (live has the broader firmware set, but an older 6.12 kernel). The base is picked in the F6 menu; there is no `boot.yaml` setting.
+- One payload file `omloader/inject/omloader-payload.cpio.gz`, same version as the mini ISO (a missing payload is an explicit error). Verify downloads with `sha256sum`. Upgrade = overwrite only `omloader-mini.iso`, `inject/`, `ventoy_grub.cfg`.
+
+**Storage layout**
+- Best for robustness: an **`OMLOADER` ext4 partition** (journal, power loss, no preallocation); keep ISOs/base images on the exFAT/NTFS data partition. Create it by reserving space in Ventoy2Disk, then `mkfs.ext4 -L OMLOADER /dev/sdX3`; the loader finds it by label.
+- `store.img` on exFAT/NTFS is fine for **both VMs and containers** (mapped via FIEMAP→FIBMAP + dm-linear) and needs no repartitioning, but it must stay **non-sparse** (preallocated; the default) and must not be moved or deleted.
+- NTFS mount order: `ntfs3` → `ntfs` (7.x driver) → ntfs-3g. Turn Windows Fast Startup/hibernation off, or the volume is mounted read-only.
+
+**Free space**
+- exFAT has no sparse files: a base image or `store.img` costs its full virtual size. Count VM images at full disk size, containers at squashfs size, plus snapshot growth and 20-30 % headroom.
+- `vm_root_size` (default 20G) grows the last primary GPT/MBR partition (ext4/xfs/btrfs) inside the COW layer; MBR logical partitions are skipped with a warning, failures only warn. Flatten/export use the grown size (`origin_bytes` in `tree.json`), so budget for it.
+- Downloads, conversions and unpacking check free space first; boot warns when the store has < 1 GiB or < 5 % free. Never let a COW layer fill up: the guest breaks.
+- Example, 64 GB stick *(illustrative, untested)*: data ~28 GB, OMLOADER ext4 ~32 GB, ~4 GB spare.
+
+**Clean shutdown**
+- Shut guests down (or return to the loader) normally. At the end of shutdown the loader detaches the store loop and remounts the host partition read-only, which clears the exFAT dirty flag (a direct bit write is only the last resort); ntfs-3g is terminated cleanly. A power cut leaves dirty flags that Windows may want to check.
+- Do not touch `omloader/` files while a guest is running.
+
+**Guests and host disks**
+- VM images are `kexec`'d onto bare metal (no hypervisor). Host partitions appear under `/mnt/disks`, but the guest kernel needs its own exfat/ntfs3 driver (Ubuntu cloud images: `linux-modules-extra`); omloader only prints a hint before booting (intended; boot is not blocked). Containers use the base kernel and need nothing.
+
+**Backups**
+- Back up `omloader/` (images, `boot.yaml`, `store.img`) with the guest shut down. Use `snapshot create` before risky changes, `flatten`/`export` to get a standalone image, and keep a copy of anything that matters off the stick.
+
+**Secure Boot**
+- Keep it **off**. kexec under lockdown is unverified. Everything is tested in QEMU only; no real hardware yet.
 
 **Kernel requirements: who needs which module**
 - The base kernel (mini: 7.3 from trixie-backports; Debian live 13: 6.12) provides `exfat`, `ntfs3`/`ntfs` (or ntfs-3g), `dm` and `loop`. **Container guests run on the base kernel** and cannot add modules themselves, so they rely entirely on it; with the shipped bases they handle `store.img` and Windows (exFAT/NTFS) host partitions fine (`store.img`: verified by `make e2e-store`).
@@ -209,10 +225,6 @@ Releases ship one bundle zip (`omloader-mini.iso` + payload + config); a Debian 
 | VM + Windows partitions, Ubuntu 26.10 (kernel 7.x) | guest | exfat present, verified |
 | VM + Windows partitions, Ubuntu 24.04 cloud (6.8) | guest | exfat missing: `sudo apt install linux-modules-extra-$(uname -r)` (ntfs-3g for NTFS), verified |
 | VM, other distros | guest | untested |
-
-**Other**
-- NTFS read-write needs Windows Fast Startup turned off.
-- Do not touch files under `omloader/` while a guest is running.
 
 ## Documentation
 

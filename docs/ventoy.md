@@ -4,7 +4,7 @@
 (`make e2e-ventoy`; the test builds a rootless Ventoy-layout disk, see `test/make-ventoy-disk.sh`).
 
 ## Setup
-1. Install Ventoy as usual (Ventoy2Disk). The first (exFAT/NTFS/ext4/XFS/FAT32) partition holds the files; NTFS is fine (stage 1 reads it with ntfs-3g).
+1. Install Ventoy as usual (Ventoy2Disk). The first (exFAT/NTFS/ext4/XFS/FAT32) partition holds the files; NTFS is fine (stage 1 mounts it with ntfs3 → ntfs, ntfs-3g as fallback).
 2. Extract the release bundle `omloader-<version>.zip` into the root of the Ventoy data partition (it contains `omloader/omloader-mini.iso`, `omloader/inject/omloader-payload.cpio.gz`, `ventoy/ventoy_grub.cfg`, `ventoy/ventoy.json.example`, `boot.yaml`, ...; the loader keeps everything in the one folder `omloader/`). Upgrade: overwrite only `omloader/omloader-mini.iso`, `omloader/inject/`, `ventoy/ventoy_grub.cfg`. Build it yourself: `make iso payload bundle` -> `out/omloader-<ver>.zip`.
 3. Optional `ventoy/ventoy.json`:
    ```json
@@ -82,7 +82,7 @@ The bundle installs `ventoy/ventoy_grub.cfg` (source: `build/config-pkg/ventoy/v
 - Menu: after Enter on the image Ventoy shows "Boot in normal mode / grub2 mode / memdisk"; with `VTOY_SECONDARY_BOOT_MENU: 0` it boots directly in normal mode. Memdisk mode is not supported (UEFI).
 - Ventoy's menu is graphical (VGA) only; the loader's own GRUB menu and the whole boot log are on the serial console and tty.
 - **Secure Boot** is not supported: disable it in the firmware.
-- Limits: the data partition that holds the ISO cannot be unmounted while the loader runs; an ISO on an NTFS partition **is** found: Debian trixie's 6.12 kernel has an `ntfs3` module, but the loader still uses ntfs-3g (FUSE) everywhere, so the initramfs carries `ntfs-3g` + `fuse.ko` (about +1 MB; the FUSE daemon is named `@ntfs-3g` so systemd keeps it alive across switch-root; `make e2e-ntfs`); ISO path with spaces is found by scan only (not passed via `omloader.isofile=`); `omloader-mounts` waits for USB data partitions only when an `omloader.*` flag is on the command line, so `boot.yaml` on a slow USB VTOYDATA may be missed (put it on the Ventoy partition, which stage 1 already mounted).
+- Limits: the data partition that holds the ISO cannot be unmounted while the loader runs; an ISO on an NTFS partition **is** found: stage 1 tries the in-kernel `ntfs3`, then `ntfs` (7.x), and falls back to ntfs-3g (FUSE), so the initramfs carries `ntfs-3g` + `fuse.ko` (about +1 MB; the FUSE daemon is named `@ntfs-3g` so systemd keeps it alive across switch-root; `make e2e-ntfs`); ISO path with spaces is found by scan only (not passed via `omloader.isofile=`); `omloader-mounts` waits for USB data partitions only when an `omloader.*` flag is on the command line, so `boot.yaml` on a slow USB VTOYDATA may be missed (put it on the Ventoy partition, which stage 1 already mounted).
 
 ## Display
 In Ventoy's GRUB2 mode `grub.cfg` does not touch the video mode (no `gfxmode`/`gfxterm`, no resolution submenu): Ventoy drives the display. The Linux console font is still sized to the framebuffer by `omloader-console.service` (see `docs/tui.md`, *Console font and resolution*).
