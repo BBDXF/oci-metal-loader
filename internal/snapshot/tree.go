@@ -39,6 +39,8 @@ type Node struct {
 	Note      string   `json:"note,omitempty"`
 	Tags      []string `json:"tags,omitempty"`
 	Ephemeral bool     `json:"ephemeral,omitempty"`
+	// OriginBytes is the virtual disk size the layer was booted with when vm_root_size grew the origin (0 = never grown/unknown).
+	OriginBytes int64 `json:"origin_bytes,omitempty"`
 }
 
 // Tree is the tree.json document.

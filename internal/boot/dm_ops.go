@@ -65,7 +65,7 @@ func loadDMImage(o DMOptions) (*dmImage, error) {
 		return nil, err
 	}
 	d.base, d.size = base, st.Size()
-	d.total = OriginBytes(d.size, o.RootWant)
+	d.total = ChainOriginBytes(t, chain, d.size, o.RootWant)
 	for _, n := range chain {
 		if _, err := os.Stat(filepath.Join(o.SnapRoot, o.Image, t.Nodes[n].File)); err != nil {
 			return nil, fmt.Errorf("layer of %q missing: %w (run `omloader snapshot verify %s`)", n, err, o.Image)
@@ -81,6 +81,40 @@ func OriginBytes(base, want int64) int64 {
 		return g * 512
 	}
 	return base
+}
+
+// ChainOriginBytes is the virtual size to flatten/export: max(base, recorded origin sizes along the chain). Chains without any
+// recorded size (booted before it was stored) fall back to OriginBytes(base, current vm_root_size).
+func ChainOriginBytes(t *snapshot.Tree, chain []string, base, want int64) int64 {
+	var rec int64
+	for _, n := range chain {
+		if v := t.Nodes[n].OriginBytes; v > rec {
+			rec = v
+		}
+	}
+	if rec == 0 {
+		return OriginBytes(base, want)
+	}
+	if rec < base {
+		rec = base
+	}
+	return rec
+}
+
+// recordOrigin stores the grown origin size on the live (last) layer's node in tree.json, best effort.
+func recordOrigin(p *Plan, dry bool) {
+	if dry || p.Tree == nil || len(p.Layers) == 0 {
+		return
+	}
+	id := p.Layers[len(p.Layers)-1].Node
+	n, ok := p.Tree.Nodes[id]
+	want := p.GrowSectors * 512
+	if !ok || n.OriginBytes >= want {
+		return
+	}
+	n.OriginBytes = want
+	p.Tree.Nodes[id] = n
+	p.Tree.Save(p.TreePath)
 }
 
 // withStack assembles base + chain (loop + dm snapshot stack), runs fn on the final device and tears everything down.

@@ -362,6 +362,7 @@ func Execute(o Options, res *config.Resolved, p *Plan, r Runner) (string, error)
 		return fail(fmt.Errorf("no ext4/xfs root partition found; set kernel.root_partition"))
 	}
 	if p.GrowSectors > p.Sectors && len(layers) > 0 {
+		recordOrigin(p, o.DryRun)
 		if np := o.growRoot(r, final, rootIdx, len(parts), warn); np != nil {
 			parts = np
 		}
