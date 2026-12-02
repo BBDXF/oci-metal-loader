@@ -213,6 +213,7 @@ func runSnap(args []string, out, errw io.Writer) int {
 			*nn = image + "-flat-" + pos[1]
 		}
 		o := boot.DMOptions{SnapRoot: *root, ImagesRoot: *ir, Image: image, Node: id, NewName: *nn, Raw: *raw, Qcow2: *qc}
+		o.RootWant, _ = config.EffectiveVMRootSize(res.Config.GuestDefaults, *res.Image)
 		switch {
 		case op == "export" && st.Mode == snapmgr.ModeOverlay:
 			err = boot.ExportSquashfs(r, *root, image, id, *sq)

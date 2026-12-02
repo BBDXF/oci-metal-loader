@@ -432,7 +432,8 @@ func (s *realSvc) Flatten(ctx context.Context, image, node, name string, w io.Wr
 	if st.Mode == snapmgr.ModeOverlay {
 		d, err = boot.FlattenOverlay(r, boot.FlattenOptions{SnapRoot: s.snapRoot, ImagesRoot: s.imagesRoot, Image: image, Node: node, NewName: name})
 	} else {
-		d, err = boot.FlattenDM(r, boot.DMOptions{SnapRoot: s.snapRoot, ImagesRoot: s.imagesRoot, Image: image, Node: node, NewName: name})
+		want, _ := config.EffectiveVMRootSize(res.Config.GuestDefaults, *res.Image)
+		d, err = boot.FlattenDM(r, boot.DMOptions{SnapRoot: s.snapRoot, ImagesRoot: s.imagesRoot, Image: image, Node: node, NewName: name, RootWant: want})
 	}
 	if err == nil {
 		fmt.Fprintln(w, "flattened into new image:", d)
@@ -450,7 +451,7 @@ func (s *realSvc) ExportDefault(image string) (string, string) {
 }
 
 func (s *realSvc) Export(ctx context.Context, image, node, path string, w io.Writer) error {
-	st, _, err := s.open(image, false)
+	st, res, err := s.open(image, false)
 	if err != nil {
 		return err
 	}
@@ -465,6 +466,9 @@ func (s *realSvc) Export(ctx context.Context, image, node, path string, w io.Wri
 		err = boot.ExportSquashfs(r, s.snapRoot, image, node, path)
 	} else {
 		o := boot.DMOptions{SnapRoot: s.snapRoot, ImagesRoot: s.imagesRoot, Image: image, Node: node, Raw: path}
+		if res != nil {
+			o.RootWant, _ = config.EffectiveVMRootSize(res.Config.GuestDefaults, *res.Image)
+		}
 		if strings.HasSuffix(path, ".qcow2") {
 			o.Raw, o.Qcow2 = "", path
 		}

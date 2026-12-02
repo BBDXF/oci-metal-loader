@@ -16,6 +16,7 @@ import (
 // DMOptions for FlattenDM / ExportDM. These need root (loop + dm): run them from the loader.
 type DMOptions struct {
 	SnapRoot, ImagesRoot, Image, Node string
+	RootWant                          int64                        // effective vm_root_size in bytes (0 = keep): the origin the guest saw is extended to it
 	NewName                           string                       // flatten: new image name (default <image>-flat-<node>)
 	Raw, Qcow2                        string                       // export targets
 	Which                             func(string) (string, error) // default exec.LookPath
@@ -28,7 +29,8 @@ type dmImage struct {
 	yaml   map[string]any
 	imgDir string
 	base   string
-	size   int64
+	size   int64 // base file size
+	total  int64 // virtual size the guest saw (>= size when vm_root_size grew the origin)
 }
 
 func loadDMImage(o DMOptions) (*dmImage, error) {
@@ -63,6 +65,7 @@ func loadDMImage(o DMOptions) (*dmImage, error) {
 		return nil, err
 	}
 	d.base, d.size = base, st.Size()
+	d.total = OriginBytes(d.size, o.RootWant)
 	for _, n := range chain {
 		if _, err := os.Stat(filepath.Join(o.SnapRoot, o.Image, t.Nodes[n].File)); err != nil {
 			return nil, fmt.Errorf("layer of %q missing: %w (run `omloader snapshot verify %s`)", n, err, o.Image)
@@ -71,13 +74,22 @@ func loadDMImage(o DMOptions) (*dmImage, error) {
 	return d, nil
 }
 
+// OriginBytes is the virtual disk size the guest saw: the base size, or the 1 MiB-aligned vm_root_size when that is larger
+// (the snapshot origin is extended at boot, so data beyond the base size lives in the COW layers).
+func OriginBytes(base, want int64) int64 {
+	if g := GrowSectors(base, want); g > 0 {
+		return g * 512
+	}
+	return base
+}
+
 // withStack assembles base + chain (loop + dm snapshot stack), runs fn on the final device and tears everything down.
 func withStack(r Runner, o DMOptions, d *dmImage, fn func(dev string) error) error {
 	var layers []stackLayer
 	for _, n := range d.chain {
 		layers = append(layers, stackLayer{DMName: "oml-x-" + o.Image + "-" + n, Cow: filepath.Join(o.SnapRoot, o.Image, d.tree.Nodes[n].File)})
 	}
-	dev, loops, dms, err := buildStack(r, d.base, "oml-x-"+o.Image+"-base", d.size/512, layers)
+	dev, loops, dms, err := buildStackGrow(r, d.base, "oml-x-"+o.Image+"-base", d.size/512, d.total/512, layers)
 	defer func() {
 		for i := len(dms) - 1; i >= 0; i-- {
 			r.Run("dmsetup", "remove", dms[i])
