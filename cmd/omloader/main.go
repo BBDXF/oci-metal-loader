@@ -231,6 +231,7 @@ func runImport(args []string, out, errw io.Writer) int {
 	cfg := fs.String("c", "", "global omloader.yaml (experimental.oci_images)")
 	tmp := fs.String("tmp", "", "temp dir for archive extraction (default $TMPDIR)")
 	noProbe := fs.Bool("no-probe", false, "lxd-vm: skip kernel/initrd/root-partition detection (needs root)")
+	compress := fs.Bool("compress", false, "lxd-vm: store the disk as raw-squashfs (zstd; needs mksquashfs)")
 	pos, err := parse(fs, args)
 	if err != nil {
 		return 1
@@ -246,7 +247,7 @@ func runImport(args []string, out, errw io.Writer) int {
 		}
 	}
 	d, err := imgimport.Import(imgimport.Options{Kind: pos[0], Path: pos[1], Name: *name, Out: *dst, TmpDir: *tmp,
-		Runner: &boot.ExecRunner{}, Warn: errw, Force: *force, NoProbe: *noProbe, Autologin: *autologin, Data: data, ExperimentalOCI: *expOCI, OCIDisabled: ociOff})
+		Runner: &boot.ExecRunner{}, Warn: errw, Force: *force, NoProbe: *noProbe, Compress: *compress, Autologin: *autologin, Data: data, ExperimentalOCI: *expOCI, OCIDisabled: ociOff})
 	if err != nil {
 		fmt.Fprintln(errw, "error:", err)
 		return 1

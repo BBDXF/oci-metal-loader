@@ -9,6 +9,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"omloader/internal/config"
 	"omloader/internal/snapmgr"
 	"omloader/internal/snapshot"
 )
@@ -19,6 +20,9 @@ type DMOptions struct {
 	RootWant                          int64                        // effective vm_root_size in bytes (0 = keep): the origin the guest saw is extended to it
 	NewName                           string                       // flatten: new image name (default <image>-flat-<node>)
 	Raw, Qcow2                        string                       // export targets
+	SquashMnt                         string                       // raw-squashfs: mount point of the compressed base (default /run/omloader/base-<image>-x)
+	Compress                          bool                         // flatten: write the new image as raw-squashfs (base.raw.sqfs)
+	Statfs                            snapmgr.StatfsFunc           // flatten --compress free-space check (default statfs)
 	Which                             func(string) (string, error) // default exec.LookPath
 	Copy                              func(src, dst string) error  // sparse copy (default: Go implementation; the loader's busybox dd lacks conv=sparse)
 }
@@ -29,8 +33,16 @@ type dmImage struct {
 	yaml   map[string]any
 	imgDir string
 	base   string
-	size   int64 // base file size
+	squash bool  // base is a raw-squashfs (base = the .sqfs file)
+	size   int64 // virtual size of the base disk (inner base.raw for squashfs)
 	total  int64 // virtual size the guest saw (>= size when vm_root_size grew the origin)
+}
+
+func (d *dmImage) baseFileSize() int64 {
+	if st, err := os.Stat(d.base); err == nil {
+		return st.Size()
+	}
+	return 0
 }
 
 func loadDMImage(o DMOptions) (*dmImage, error) {
@@ -65,6 +77,13 @@ func loadDMImage(o DMOptions) (*dmImage, error) {
 		return nil, err
 	}
 	d.base, d.size = base, st.Size()
+	if f, _ := d.yaml["format"].(string); f == config.FormatRawSquashfs {
+		rs, _ := d.yaml["raw_size"].(int)
+		if rs <= 0 {
+			return nil, fmt.Errorf("image.yaml: format raw-squashfs needs raw_size")
+		}
+		d.squash, d.size = true, int64(rs)
+	}
 	d.total = ChainOriginBytes(t, chain, d.size, o.RootWant)
 	for _, n := range chain {
 		if _, err := os.Stat(filepath.Join(o.SnapRoot, o.Image, t.Nodes[n].File)); err != nil {
@@ -123,7 +142,23 @@ func withStack(r Runner, o DMOptions, d *dmImage, fn func(dev string) error) err
 	for _, n := range d.chain {
 		layers = append(layers, stackLayer{DMName: "oml-x-" + o.Image + "-" + n, Cow: filepath.Join(o.SnapRoot, o.Image, d.tree.Nodes[n].File)})
 	}
-	dev, loops, dms, err := buildStackGrow(r, d.base, "oml-x-"+o.Image+"-base", d.size/512, d.total/512, layers)
+	base := d.base
+	if d.squash {
+		var undo func()
+		var serr error
+		mnt := o.SquashMnt
+		if mnt == "" {
+			mnt = squashMountDir(o.Image) + "-x"
+		}
+		if base, undo, serr = MountSquashBase(r, d.base, mnt, false); serr != nil {
+			return serr
+		}
+		defer undo()
+		if st, e := os.Stat(base); e != nil || st.Size() != d.size {
+			return fmt.Errorf("%s: inner %s does not match raw_size %d", d.base, SquashRawName, d.size)
+		}
+	}
+	dev, loops, dms, err := buildStackGrow(r, base, "oml-x-"+o.Image+"-base", d.size/512, d.total/512, layers)
 	defer func() {
 		for i := len(dms) - 1; i >= 0; i-- {
 			r.Run("dmsetup", "remove", dms[i])
@@ -274,7 +309,30 @@ func FlattenDM(r Runner, o DMOptions) (string, error) {
 	}
 	out := filepath.Join(newDir, "base.raw")
 	fail := func(err error) (string, error) { os.RemoveAll(newDir); return "", err }
-	if err := withStack(r, o, d, func(dev string) error { return o.copyFn()(dev, out) }); err != nil {
+	if o.Compress {
+		out = filepath.Join(newDir, SquashRawFile)
+		hint := 0.0
+		if d.squash {
+			hint = float64(d.baseFileSize()) / float64(d.size)
+		}
+		if err := checkFreeFor(newDir, CompressNeed(d.total, hint), o.Statfs); err != nil {
+			return fail(err)
+		}
+		err := withStack(r, o, d, func(dev string) error {
+			f, err := os.Open(dev)
+			if err != nil {
+				return err
+			}
+			defer f.Close()
+			return PackStream(r, f, d.total, out)
+		})
+		if err != nil {
+			return fail(err)
+		}
+		if _, err := verifyPacked(out, d.total); err != nil {
+			return fail(err)
+		}
+	} else if err := withStack(r, o, d, func(dev string) error { return o.copyFn()(dev, out) }); err != nil {
 		return fail(err)
 	}
 	if _, err := r.Run("sync"); err != nil {
@@ -285,6 +343,12 @@ func FlattenDM(r Runner, o DMOptions) (string, error) {
 		return fail(err)
 	}
 	d.yaml["name"], d.yaml["base"], d.yaml["sha256"] = name, "base.raw", sum
+	if o.Compress {
+		d.yaml["format"], d.yaml["base"], d.yaml["raw_size"] = config.FormatRawSquashfs, SquashRawFile, d.total
+	} else {
+		d.yaml["format"] = "raw"
+		delete(d.yaml, "raw_size")
+	}
 	b, err := yaml.Marshal(d.yaml)
 	if err != nil {
 		return fail(err)

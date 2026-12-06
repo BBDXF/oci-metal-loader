@@ -80,6 +80,9 @@ func (s *Store) WithImage(res *config.Resolved, imageDir string) error {
 		if st, err := os.Stat(b); err == nil {
 			s.BaseSize = st.Size()
 		}
+		if img.Format == config.FormatRawSquashfs && img.RawSize > 0 {
+			s.BaseSize = img.RawSize // virtual disk size, not the compressed file
+		}
 	}
 	return nil
 }

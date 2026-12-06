@@ -62,7 +62,9 @@ type GuestPlan struct {
 	// BaseExtents: the base image file lives on a NoMount storage; it is exposed as a dm-linear device over these extents.
 	BaseExtents []Extent `json:"base_extents,omitempty"`
 	Base        FileRef  `json:"base"`
-	Sectors     int64    `json:"sectors"`
+	// BaseSquash: Base is a squashfs holding base.raw (format raw-squashfs): loop-mounted read-only in the guest, base.raw is the origin.
+	BaseSquash bool  `json:"base_squash,omitempty"`
+	Sectors    int64 `json:"sectors"`
 	// GrowSectors > Sectors: the snapshot origin is extended (linear + zero) to this size (vm_root_size).
 	GrowSectors int64        `json:"grow_sectors,omitempty"`
 	BaseDM      string       `json:"base_dm"` // used when there are no layers (read-only linear map)
@@ -324,6 +326,23 @@ func GuestAssemble(p *GuestPlan, r Runner, o GuestOptions) (string, error) {
 		base = "/dev/mapper/oml-basefile"
 	} else if base, err = path(p.Base); err != nil {
 		return "", err
+	}
+	if p.BaseSquash {
+		out, err := r.Run("losetup", "-r", "-f", "--show", base)
+		if err != nil {
+			return "", fmt.Errorf("attaching squashfs base %s: %w", base, err)
+		}
+		sqDev := firstLine(out)
+		sqMnt := o.MountPrefix + "base"
+		if err := os.MkdirAll(sqMnt, 0o755); err != nil {
+			return "", err
+		}
+		if _, err := r.Run("mount", "-t", "squashfs", "-o", "ro", sqDev, sqMnt); err != nil {
+			r.Run("losetup", "-d", sqDev)
+			return "", fmt.Errorf("mounting the squashfs base %s: %w (the guest kernel needs the squashfs module; it must be in /lib/modules of the image)", base, err)
+		}
+		logf("squashfs base %s mounted ro on %s", base, sqMnt)
+		base = filepath.Join(sqMnt, SquashRawName)
 	}
 	var layers []stackLayer
 	for _, l := range p.Layers {

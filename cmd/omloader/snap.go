@@ -27,7 +27,7 @@ Model: base = the original image (read-only), current = your live state; snapsho
   tag <image> <label> <tag>...   untag <image> <label> <tag>...   note <image> <label> <text>
   df <image>        verify <image> [--deep]
   export <image> <label> --squashfs OUT (overlay) | --raw OUT | --qcow2 OUT (dm; root, run in the loader)
-  flatten <image> <label> [--name NEW]                    new image NEW (default <image>-flat-<label>); needs root
+  flatten <image> <label> [--name NEW] [--compress]                new image NEW (default <image>-flat-<label>); needs root
 Boot: omloader boot --image <image> [--snapshot current|base|<label>] [--ephemeral]   (current continues the live state)
 `
 
@@ -74,6 +74,7 @@ func runSnap(args []string, out, errw io.Writer) int {
 	raw := fs.String("raw", "", "export (dm): output raw image")
 	qc := fs.String("qcow2", "", "export (dm): output qcow2 (needs qemu-img)")
 	nn := fs.String("name", "", "flatten: new image name")
+	comp := fs.Bool("compress", false, "flatten (dm): write the new image as raw-squashfs (zstd squashfs holding base.raw)")
 	pos, err := parse(fs, args[1:])
 	if err != nil {
 		return 1
@@ -212,7 +213,7 @@ func runSnap(args []string, out, errw io.Writer) int {
 		if *nn == "" {
 			*nn = image + "-flat-" + pos[1]
 		}
-		o := boot.DMOptions{SnapRoot: *root, ImagesRoot: *ir, Image: image, Node: id, NewName: *nn, Raw: *raw, Qcow2: *qc}
+		o := boot.DMOptions{SnapRoot: *root, ImagesRoot: *ir, Image: image, Node: id, NewName: *nn, Raw: *raw, Qcow2: *qc, Compress: *comp}
 		o.RootWant, _ = config.EffectiveVMRootSize(res.Config.GuestDefaults, *res.Image)
 		switch {
 		case op == "export" && st.Mode == snapmgr.ModeOverlay:

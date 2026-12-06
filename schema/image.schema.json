@@ -17,9 +17,11 @@
       "type": "string",
       "enum": [
         "raw",
-        "squashfs"
+        "squashfs",
+        "raw-squashfs"
       ]
     },
+    "raw_size": {"type": "integer", "minimum": 1, "description": "raw-squashfs: bytes of the disk image (base.raw) stored inside the squashfs base"},
     "base": {
       "type": "string",
       "not": {
@@ -262,7 +264,7 @@
       "then": {
         "properties": {
           "format": {
-            "const": "raw"
+            "enum": ["raw", "raw-squashfs"]
           },
           "snapshots": {
             "properties": {

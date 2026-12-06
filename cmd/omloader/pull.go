@@ -26,9 +26,10 @@ import (
 
 const usageM4 = `  omloader images list [--source S] [--mirror M] [--type container|vm] [--os X] [--release R] [--variant V] [--arch amd64] [--offline] [-c omloader.yaml]
   omloader pull lxc:<os>/<release>[/<variant>] [--vm|--container] [--arch amd64] [--name N] [--out IMAGES_ROOT] [--source S] [--mirror M] [--variant V]
-            [-c omloader.yaml] [--offline] [--force] [--no-probe] [--tmp DIR]
+            [-c omloader.yaml] [--offline] [--force] [--no-probe] [--compress] [--tmp DIR]
   omloader pull docker:<image[:tag]> [--source dockerhub] [--mirror auto|ID|official] [--arch amd64] [--name N] [--out IMAGES_ROOT] [--experimental-oci]   (EXPERIMENTAL, on by default; needs crane, bundled in the ISO)
-  omloader import lxd-vm PATH --name N --out IMAGES_ROOT [--no-probe]   (disk.qcow2 | dir with disk.qcow2 [+lxd.tar.xz])
+  omloader import lxd-vm PATH --name N --out IMAGES_ROOT [--no-probe] [--compress]   (disk.qcow2 | dir with disk.qcow2 [+lxd.tar.xz])
+  omloader images compress NAME [--images-root DIR] [--snapshots-root DIR] [--keep-raw] [-c omloader.yaml]   (lxd-vm: convert base.raw in place to a zstd squashfs; offline, root not needed)
   omloader source list|test [NAME] [--mirror M] [-c omloader.yaml] [--offline]   (M: official | auto | a server id from sources.yaml; docs/sources.md)
   omloader source ref IMAGE [--source dockerhub] [--mirror M] [-c omloader.yaml]    (Docker Hub image reference rewritten for a proxy mirror; experimental)
   omloader cache ls|gc [--max-size-gb N] [-c omloader.yaml]
@@ -131,6 +132,9 @@ func newFetcher(c *config.Config, src string, offline bool, errw io.Writer) (*fe
 }
 
 func runImages(args []string, out, errw io.Writer) int {
+	if len(args) >= 1 && args[0] == "compress" {
+		return runImagesCompress(args[1:], out, errw)
+	}
 	if len(args) < 1 || args[0] != "list" {
 		fmt.Fprint(errw, "usage:\n"+usageM4)
 		return 1
@@ -240,6 +244,7 @@ func runPull(args []string, out, errw io.Writer) int {
 	off := fs.Bool("offline", false, "use only the cache (no network)")
 	force := fs.Bool("force", false, "replace an existing image")
 	noProbe := fs.Bool("no-probe", false, "VM: skip kernel/initrd/root-partition detection (needs root)")
+	compress := fs.Bool("compress", false, "VM: store the disk as raw-squashfs (zstd; needs mksquashfs)")
 	tmp := fs.String("tmp", "", "temp dir (default $TMPDIR)")
 	expOCI := fs.Bool("experimental-oci", false, "docker: images: force-enable the experimental Docker/OCI support (on by default; compat)")
 	pos, err := parse(fs, args)
@@ -327,7 +332,7 @@ func runPull(args []string, out, errw io.Writer) int {
 		return fail(err)
 	}
 	d, err := imgimport.Import(imgimport.Options{Kind: kindArg, Path: work, Name: *name, Out: root, TmpDir: *tmp,
-		Runner: &boot.ExecRunner{}, Warn: errw, Force: *force, NoProbe: *noProbe})
+		Runner: &boot.ExecRunner{}, Warn: errw, Force: *force, NoProbe: *noProbe, Compress: *compress})
 	if err != nil {
 		return fail(err)
 	}

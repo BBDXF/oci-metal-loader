@@ -72,9 +72,11 @@ type Layer struct {
 
 // Plan is the resolved boot plan (no side effects).
 type Plan struct {
-	BaseFile string
-	BaseSize int64
-	Sectors  int64
+	BaseFile string // the file on disk (base.raw, or base.raw.sqfs when BaseSquash)
+	// BaseSquash: BaseFile is a squashfs holding base.raw (format raw-squashfs); BaseSize/Sectors describe the inner disk.
+	BaseSquash bool
+	BaseSize   int64
+	Sectors    int64
 	// GrowSectors > Sectors: the snapshot origin is extended to this size and the root partition/fs grown (vm_root_size).
 	GrowSectors int64
 	Layers      []Layer
@@ -119,6 +121,12 @@ func BuildPlan(o Options, res *config.Resolved, imageDir string) (*Plan, error) 
 		}
 	}
 	p := &Plan{BaseFile: base, BaseSize: bst.Size(), Sectors: bst.Size() / 512}
+	if isVM && IsRawSquashfs(img) {
+		if img.RawSize <= 0 {
+			return nil, fmt.Errorf("image.yaml: format raw-squashfs needs raw_size")
+		}
+		p.BaseSquash, p.BaseSize, p.Sectors = true, img.RawSize, img.RawSize/512
+	}
 	if isVM && p.Sectors == 0 {
 		return nil, fmt.Errorf("base image %s is empty", base)
 	}
@@ -308,7 +316,21 @@ func Execute(o Options, res *config.Resolved, p *Plan, r Runner) (string, error)
 		}
 		layers = append(layers, stackLayer{DMName: l.DMName, Cow: l.CowFile})
 	}
-	final, loops, dms, err := buildStackGrow(r, p.BaseFile, baseDM, p.Sectors, p.GrowSectors, layers)
+	baseDev := p.BaseFile
+	undoSq := func() {}
+	if p.BaseSquash {
+		var serr error
+		if baseDev, undoSq, serr = MountSquashBase(r, p.BaseFile, squashMountDir(o.Image), o.DryRun); serr != nil {
+			return "", serr
+		}
+		if !o.DryRun {
+			if st, e := os.Stat(baseDev); e != nil || st.Size() != p.BaseSize {
+				undoSq()
+				return "", fmt.Errorf("%s: inner %s does not match raw_size %d (re-create the image)", p.BaseFile, SquashRawName, p.BaseSize)
+			}
+		}
+	}
+	final, loops, dms, err := buildStackGrow(r, baseDev, baseDM, p.Sectors, p.GrowSectors, layers)
 	var mnt string
 	mounted := false
 	partsMapped := false
@@ -328,6 +350,7 @@ func Execute(o Options, res *config.Resolved, p *Plan, r Runner) (string, error)
 		for i := len(loops) - 1; i >= 0; i-- {
 			r.Run("losetup", "-d", loops[i])
 		}
+		undoSq()
 		mounted, partsMapped, mnt = false, false, ""
 	}
 	if err != nil {
@@ -518,6 +541,7 @@ func (o Options) prepareGuest(r Runner, res *config.Resolved, p *Plan, mnt, kern
 	if gp.Base, err = tr.ref(p.BaseFile, false); err != nil {
 		return nil, nil, err
 	}
+	gp.BaseSquash = p.BaseSquash
 	for _, l := range p.Layers {
 		c, err := tr.ref(l.CowFile, true)
 		if err != nil {
@@ -533,7 +557,9 @@ func (o Options) prepareGuest(r Runner, res *config.Resolved, p *Plan, mnt, kern
 				continue
 			}
 			ok := false
-			if gp.Base.Storage == s.ID {
+			if gp.Base.Storage == s.ID && gp.BaseSquash {
+				ok = false // a squashfs base needs the host fs mounted in the guest (loop + squashfs), not a dm-linear window
+			} else if gp.Base.Storage == s.ID {
 				if ex, size, e := FileExtents(p.BaseFile); e == nil {
 					if v, e := ValidateExtents(ex, size); e == nil {
 						gp.BaseExtents, ok = v, true
@@ -580,6 +606,9 @@ func (o Options) prepareGuest(r Runner, res *config.Resolved, p *Plan, mnt, kern
 		return nil, nil, err
 	}
 	names := append([]string{}, DefaultModules...)
+	if gp.BaseSquash {
+		names = append(names, "squashfs")
+	}
 	for _, s := range gp.Storages {
 		if s.FSType != "" {
 			names = append(names, s.FSType)

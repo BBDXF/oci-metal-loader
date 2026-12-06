@@ -39,6 +39,8 @@ type Options struct {
 	OCIDisabled bool
 	// NoProbe (lxd-vm): skip the loop-attach kernel/initrd/root-partition detection (needs root); fill image.yaml kernel.* by hand.
 	NoProbe bool
+	// Compress (lxd-vm): store the disk as raw-squashfs (base.raw.sqfs, zstd) instead of a plain base.raw.
+	Compress bool
 }
 
 // ParseData parses --data specs.

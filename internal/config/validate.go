@@ -198,12 +198,15 @@ func (r *Resolved) Validate() ErrorList {
 	if img.Type == "oci" && !c.OCIEnabled() {
 		add("image.type", "%s", OCIDisabledMsg)
 	}
-	enum("image.format", img.Format, "raw", "squashfs")
+	enum("image.format", img.Format, "raw", "squashfs", FormatRawSquashfs)
 	enum("image.snapshots.mode", img.Snapshots.Mode, "dm-snapshot", "overlayfs")
 	switch img.Type {
 	case "lxd-vm":
-		if img.Format != "raw" {
-			add("image.format", "type lxd-vm requires format raw, got %q", img.Format)
+		if img.Format != "raw" && img.Format != FormatRawSquashfs {
+			add("image.format", "type lxd-vm requires format raw or raw-squashfs, got %q", img.Format)
+		}
+		if img.Format == FormatRawSquashfs && img.RawSize <= 0 {
+			add("image.raw_size", "format raw-squashfs requires raw_size (bytes of the disk inside the squashfs)")
 		}
 		if img.Snapshots.Mode != "dm-snapshot" {
 			add("image.snapshots.mode", "type lxd-vm requires dm-snapshot, got %q", img.Snapshots.Mode)

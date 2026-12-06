@@ -164,9 +164,26 @@ Images live in `omloader/images/<name>/` (`image.yaml` + `base.raw` for `lxd-vm`
    ```sh
    omloader import lxd /path/to/lxd-container-dir --name mybox --out /mnt/images/omloader/images
    omloader import lxd-vm /path/to/disk.qcow2 --name myvm --out /mnt/images/omloader/images     # converts to base.raw; --no-probe skips the kernel probe
+   omloader import lxd-vm /path/to/disk.qcow2 --name myvm --out /mnt/images/omloader/images --compress   # stores base.raw.sqfs (zstd squashfs), see below
    ```
    Imports can be run on any Linux PC with the `omloader` binary from the release tarball (`--out` = `omloader/images/` folder of the mounted stick), except the VM kernel probe which needs root; use `--no-probe` there and write `kernel:` in `image.yaml` yourself.
 3. **Copy a ready image folder** (`image.yaml` + base file, see [section 9.3](#93-imageyaml-per-image-config)) into `omloader/images/` of the stick.
+
+#### Saving space: compressed VM images (`format: raw-squashfs`)
+
+A plain `base.raw` costs its full virtual size on exFAT/vfat (no sparse files). With `--compress` the disk is stored as `base.raw.sqfs`: a zstd squashfs (256K blocks) that holds exactly one file, `base.raw`; typically 15-50 % of the disk size, empty blocks cost nothing (a fresh 1 GiB Debian fixture: 159 MiB). The loader mounts it read-only and uses the inner `base.raw` as the dm-snapshot origin; snapshots, revert, flatten and export work unchanged. `image.yaml` gets `format: raw-squashfs`, `base: base.raw.sqfs`, `raw_size: <bytes of the disk>`, and `sha256` is the checksum of the `.sqfs` file. Raw stays the default; both formats can sit side by side.
+
+```sh
+omloader import lxd-vm disk.qcow2 --name myvm --out DIR --compress      # at import (also: omloader pull lxc:... --vm --compress)
+omloader images compress myvm --images-root /mnt/images/omloader/images # convert an existing raw image in place (offline; base.raw is removed after success, --keep-raw keeps it)
+omloader snapshot flatten myvm V1 --name myvm-v1 --compress             # flatten into a compressed image
+```
+
+Notes: needs `mksquashfs` (in the Debian loader; on another PC `apt install squashfs-tools`). The guest kernel needs the `squashfs` module (any Debian/Ubuntu kernel ships it; it is added to the guest initramfs automatically); the loader mounts the data partition's filesystem in the guest, so it must be mounted rather than the FIEMAP window used for plain raw bases. Random reads decompress a 256K block (sequential read of the fixture: ~650-720 MB/s vs ~2.4 GB/s raw in QEMU; a VM boots and runs normally, installs/IO-heavy loads feel slightly slower on slow CPUs). Converting a 10+ GiB image takes minutes and needs free space for the output (the tool estimates it first and checks the result; if compression gains nothing it keeps the raw file). Do not convert an image that is running or in use.
+
+**Before importing a VM disk: zero or trim free space in the guest**, so the free blocks compress to nothing and the raw/qcow2 stays small. Linux guest: `sudo fstrim -av` (if the disk is thin/discard-capable), otherwise fill free space with zeros once: `sudo zerofree -v /dev/vdaX` (filesystem unmounted/read-only) or `dd if=/dev/zero of=/zero bs=1M; rm /zero; sync`. Then export/convert (`qemu-img convert -O qcow2 -c ...` or `--compress` here).
+
+**Best practice: one base, many branches.** Do not import the same OS several times. Import it once and use snapshots/branches of that one base (`omloader snapshot create/revert`, `--snapshot LABEL`); each branch only stores its own changes in a COW layer. Use `snapshot flatten` only when you really need a standalone image (e.g. a long chain), ideally with `--compress`.
 
 Desktop environments (which sources have ready desktop VMs, how to add one to a server image): [desktops.md](desktops.md).
 
@@ -340,9 +357,10 @@ Located at `<images>/<name>/image.yaml`; written by `pull`/`import`, hand-editab
 |---|---|---|---|
 | `name` | string | – | Image name (= folder name; no path separators). |
 | `type` | `lxd-vm` \| `lxd-container` \| `oci` | – | `lxd-vm`: whole-disk image booted with its own kernel via `kexec` (**not** virtualised; the old spelling `vm` is rejected). `lxd-container`: root filesystem on the loader's kernel. `oci`: EXPERIMENTAL (on by default). |
-| `format` | `raw` \| `squashfs` | – | `lxd-vm` requires `raw`; containers/oci require `squashfs`. |
-| `base` | path | – | Base file: relative to the image folder (`base.raw` / `base.squashfs`, as written by pull/import) or an absolute path on the loader's filesystem. `://` URLs are not supported by `boot`. |
-| `sha256` | 64 hex | – | Checksum of the base file, verified at boot (`verify.base_checksum`). |
+| `format` | `raw` \| `raw-squashfs` \| `squashfs` | – | `lxd-vm` requires `raw` or `raw-squashfs` (zstd squashfs holding one `base.raw`, needs `raw_size`; see section 5); containers/oci require `squashfs`. |
+| `raw_size` | bytes | – | `raw-squashfs` only: size of the disk image inside the squashfs (written by `--compress` / `images compress` / `flatten --compress`). |
+| `base` | path | – | Base file: relative to the image folder (`base.raw` / `base.raw.sqfs` / `base.squashfs`, as written by pull/import) or an absolute path on the loader's filesystem. `://` URLs are not supported by `boot`. |
+| `sha256` | 64 hex | – | Checksum of the base file (for `raw-squashfs`: of the `.sqfs` file), verified at boot (`verify.base_checksum`). |
 | `kernel.path` | path in guest | – | VM: kernel inside the guest root (e.g. `/boot/vmlinuz`). Required for VM boot. |
 | `kernel.initrd` | path in guest | – | VM: initrd (requires `kernel.path`). |
 | `kernel.cmdline` | string | – | VM: kernel command line (`root=`/`ro`/`rw` are replaced by the loader; `boot.kernel_cmdline_extra` is appended). |
@@ -526,8 +544,9 @@ usage:
   omloader images list [--source S] [--mirror M] [--type container|vm] [--os X] [--release R] [--variant V] [--arch amd64] [--offline] [-c omloader.yaml]
   omloader pull lxc:<os>/<release>[/<variant>] [--vm|--container] [--arch amd64] [--name N] [--out IMAGES_ROOT] [--source S] [--mirror M] [--variant V]
   omloader pull docker:<image[:tag]> [--mirror auto|ID|official] [--name N] [--out IMAGES_ROOT] [--experimental-oci]   # EXPERIMENTAL, on by default; uses the bundled crane (sources.md)
-            [-c omloader.yaml] [--offline] [--force] [--no-probe] [--tmp DIR]
-  omloader import lxd-vm PATH --name N --out IMAGES_ROOT [--no-probe]   (disk.qcow2 | dir with disk.qcow2 [+lxd.tar.xz])
+            [-c omloader.yaml] [--offline] [--force] [--no-probe] [--compress] [--tmp DIR]
+  omloader import lxd-vm PATH --name N --out IMAGES_ROOT [--no-probe] [--compress]   (disk.qcow2 | dir with disk.qcow2 [+lxd.tar.xz])
+  omloader images compress NAME [--images-root DIR] [--snapshots-root DIR] [--keep-raw]   (lxd-vm: base.raw -> base.raw.sqfs in place)
   omloader source list|test [NAME] [--mirror M] [-c omloader.yaml] [--offline]   (M: official | auto | a server id from sources.yaml; docs/sources.md)
   omloader source ref IMAGE [--source dockerhub] [--mirror M] [-c omloader.yaml]    (Docker Hub image reference rewritten for a proxy mirror; experimental)
   omloader cache ls|gc [--max-size-gb N] [-c omloader.yaml]
@@ -567,7 +586,7 @@ Store file commands: see [store-file.md](store-file.md). `omloader version` prin
 - **GPU init error / black screen (e.g. `fatal error during GPU init` on AMD).** The ISO bundles amdgpu (`firmware-amd-graphics`), Intel i915 GuC/HuC (`firmware-intel-graphics`), bnx2/bnx2x NIC, Realtek and misc firmware in the live rootfs; NVIDIA uses the free nouveau/efifb without extra blobs. Workaround: add `nomodeset` / `amdgpu.modeset=0` to the kernel line (F6 menu: `e` on the entry; or the "Safe display" entry of the ISO's own GRUB menu). The console keeps working on the firmware framebuffer. To report: open the shell (`S`) and send `dmesg | grep -i -E 'amdgpu|firmware'`.
 - **Secure Boot.** Not supported (no signed shim/kernel). Disable it in the firmware setup.
 - **NTFS.** NTFS partitions (also the one holding the ISO) are mounted by stage 1 with the in-kernel driver (`ntfs3`, else `ntfs`), falling back to ntfs-3g (FUSE). If Windows left the volume hibernated (Fast Startup) or dirty, it is mounted **read-only**: images are readable, but a store file on it is not usable (snapshots stay in RAM). Fully shut Windows down (`shutdown /s /t 0`) or run `chkdsk`.
-- **exFAT and sparse files.** exFAT cannot create sparse files, so `store create` and `ext4-file` data volumes allocate their whole size immediately (slow for 20G+); vfat files are limited to < 4 GiB. Pick a smaller `--size`, or use an `OMLOADER` ext4 partition.
+- **exFAT and sparse files.** A raw `base.raw` costs its full size there: convert VM images with `omloader images compress` (section 5). exFAT cannot create sparse files, so `store create` and `ext4-file` data volumes allocate their whole size immediately (slow for 20G+); vfat files are limited to < 4 GiB. Pick a smaller `--size`, or use an `OMLOADER` ext4 partition.
 - **Snapshots vanish at poweroff.** No store was found (`SNAPOK=0` in the log): create a store file or an `OMLOADER` partition ([section 3](#3-install-on-a-ventoy-stick)).
 - **VM guest: `update-grub`/ESP errors.** The guest's `/boot/efi` is deliberately not mounted (`boot.vm_fix_esp_fstab`): the guest is started by `kexec` and never uses the ESP; tools that write there have nothing to write to.
 - **A VM image does not boot / "no ext4/xfs root partition".** Supported: UEFI/GPT disk, ext4 or xfs root with the kernel and initrd under `/boot` (set `kernel.path`/`kernel.initrd`, `kernel.root_partition`); no LVM/LUKS root; verified only on Debian-style (initramfs-tools) guests.

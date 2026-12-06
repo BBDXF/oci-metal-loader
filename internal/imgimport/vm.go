@@ -14,6 +14,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 	"omloader/internal/boot"
+	"omloader/internal/config"
 )
 
 // KernelInfo is the result of probing a raw VM disk.
@@ -28,6 +29,43 @@ var vmCmdline = "console=ttyS0,115200 console=tty0"
 // importLXDVM converts an LXD VM disk (qcow2 inside an LXD image: <dir>/disk.qcow2 [+ lxd.tar.xz], or a disk file path)
 // to <tmp>/base.raw and, unless NoProbe, detects kernel/initrd/root partition by attaching the raw disk read-only.
 func importLXDVM(o Options, tmp string) (map[string]any, error) {
+	y, err := importLXDVMRaw(o, tmp)
+	if err != nil || !o.Compress {
+		return y, err
+	}
+	return compressVM(o, tmp, y)
+}
+
+// compressVM packs <tmp>/base.raw into <tmp>/base.raw.sqfs (zstd squashfs), removes the raw disk and switches image.yaml to raw-squashfs.
+func compressVM(o Options, tmp string, y map[string]any) (map[string]any, error) {
+	raw := filepath.Join(tmp, boot.SquashRawName)
+	st, err := os.Stat(raw)
+	if err != nil {
+		return nil, err
+	}
+	if err := CheckFree(tmp, boot.CompressNeed(st.Size(), 0), nil); err != nil {
+		return nil, err
+	}
+	sq := filepath.Join(tmp, boot.SquashRawFile)
+	if out, err := o.Runner.Run("mksquashfs", boot.SquashFileArgs(raw, sq)...); err != nil {
+		os.Remove(sq)
+		return nil, fmt.Errorf("compress: %w %s", err, out)
+	}
+	ss, err := os.Stat(sq)
+	if err != nil {
+		return nil, err
+	}
+	if ss.Size() >= st.Size() {
+		os.Remove(sq)
+		return nil, fmt.Errorf("compression gained nothing (%d >= %d bytes); import without --compress", ss.Size(), st.Size())
+	}
+	fmt.Fprintf(o.Warn, "compressed %.0f MiB -> %.0f MiB (%.0f%%)\n", float64(st.Size())/1048576, float64(ss.Size())/1048576, 100*float64(ss.Size())/float64(st.Size()))
+	os.Remove(raw)
+	y["format"], y["base"], y["raw_size"] = config.FormatRawSquashfs, boot.SquashRawFile, st.Size()
+	return y, nil
+}
+
+func importLXDVMRaw(o Options, tmp string) (map[string]any, error) {
 	if o.Runner == nil {
 		return nil, fmt.Errorf("no runner")
 	}
