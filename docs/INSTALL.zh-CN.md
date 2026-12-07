@@ -162,9 +162,26 @@ payload 缺失会明确报错（菜单打印路径与处理办法，或底座以
    ```sh
    omloader import lxd /path/to/lxd-container-dir --name mybox --out /mnt/images/omloader/images
    omloader import lxd-vm /path/to/disk.qcow2 --name myvm --out /mnt/images/omloader/images     # 转成 base.raw；--no-probe 跳过内核探测
+   omloader import lxd-vm /path/to/disk.qcow2 --name myvm --out /mnt/images/omloader/images --compress   # 存为 base.raw.sqfs（zstd squashfs），见下
    ```
    导入也可在任意 Linux 电脑上用发布包里的 `omloader` 完成（`--out` 指向已挂载盘的 `omloader/images/`）；VM 的内核探测需要 root，此时用 `--no-probe` 并自己在 `image.yaml` 里写 `kernel:`。
 3. **直接拷贝现成的镜像目录**（`image.yaml` + 基础文件，见[9.3](#93-imageyaml单个镜像的配置)）到盘的 `omloader/images/`。
+
+#### 省空间：压缩的 VM 镜像（`format: raw-squashfs`）
+
+普通 `base.raw` 在 exFAT/vfat 上（无稀疏文件）要占满整个虚拟大小。加 `--compress` 后，磁盘存为 `base.raw.sqfs`：一个 zstd squashfs（256K 块），里面只有一个文件 `base.raw`；通常只占磁盘大小的 15-50 %，空块不占空间（全新 1 GiB 的 Debian 测试盘：159 MiB）。加载器以只读方式挂载它，把内部的 `base.raw` 作为 dm-snapshot 的 origin；快照、回退、flatten、export 用法不变。`image.yaml` 会写 `format: raw-squashfs`、`base: base.raw.sqfs`、`raw_size: <磁盘字节数>`，`sha256` 是 `.sqfs` 文件的校验和。默认仍是 raw，两种格式可并存。
+
+```sh
+omloader import lxd-vm disk.qcow2 --name myvm --out DIR --compress      # 导入时压缩（pull lxc:... --vm --compress 同理）
+omloader images compress myvm --images-root /mnt/images/omloader/images # 就地转换已有 raw 镜像（离线；成功后删除 base.raw，--keep-raw 保留）
+omloader snapshot flatten myvm V1 --name myvm-v1 --compress             # flatten 成压缩镜像
+```
+
+说明：需要 `mksquashfs`（Debian 加载器自带；其他 PC 上 `apt install squashfs-tools`）。客户机内核需要 `squashfs` 模块（Debian/Ubuntu 内核都有，会自动加入客户机 initramfs）；此时客户机里会挂载数据分区的文件系统，而不是普通 raw 基础盘用的 FIEMAP 映射。随机读要解压 256K 块（QEMU 中测试盘顺序读约 650-720 MB/s，raw 约 2.4 GB/s；虚拟机正常启动运行，CPU 较慢时重 IO 负载会略慢）。转换 10 GiB 以上的镜像要几分钟，并需要输出所需的剩余空间（工具会先估算、事后核对；若压缩毫无收益则保留 raw）。不要转换正在运行/使用中的镜像。
+
+**导入 VM 磁盘前，请先在客户机里把空闲空间清零或 trim**，这样空闲块可被压成几乎零，raw/qcow2 也更小。Linux 客户机：`sudo fstrim -av`（磁盘支持 discard/精简配置时），否则一次性写零：`sudo zerofree -v /dev/vdaX`（文件系统需未挂载/只读），或 `dd if=/dev/zero of=/zero bs=1M; rm /zero; sync`。然后再导出/转换（`qemu-img convert -O qcow2 -c ...` 或这里的 `--compress`）。
+
+**最佳实践：一个底座，多个分支。** 不要把同一个系统导入多次。只导入一次，用这个底座的快照/分支（`omloader snapshot create/revert`、`--snapshot LABEL`）；每个分支只在自己的 COW 层里保存改动。只有确实需要独立镜像（比如链太长）时才用 `snapshot flatten`，并尽量加 `--compress`。
 
 桌面环境（哪些源有现成的桌面 VM、如何给服务器镜像加桌面）：[desktops.zh-CN.md](desktops.zh-CN.md)。
 
@@ -338,9 +355,10 @@ VM 客户系统通过 `kexec` 启动，关机时无法卸载存储，所以下�
 |---|---|---|---|
 | `name` | 字符串 | – | 镜像名（= 目录名；不含路径分隔符）。 |
 | `type` | `lxd-vm` \| `lxd-container` \| `oci` | – | `lxd-vm`：整盘镜像，用自带内核经 `kexec` 启动（**不是**虚拟化；旧写法 `vm` 已被拒绝）。`lxd-container`：根文件系统跑在加载器内核上。`oci`：实验性（默认开启）。 |
-| `format` | `raw` \| `squashfs` | – | `lxd-vm` 必须是 `raw`；容器/oci 必须是 `squashfs`。 |
-| `base` | 路径 | – | 基础文件：相对镜像目录（`base.raw` / `base.squashfs`，pull/import 写出的形式）或加载器文件系统上的绝对路径。`boot` 不支持 `://` URL。 |
-| `sha256` | 64 位十六进制 | – | 基础文件校验和，启动时校验（`verify.base_checksum`）。 |
+| `format` | `raw` \| `raw-squashfs` \| `squashfs` | – | `lxd-vm` 必须是 `raw` 或 `raw-squashfs`（zstd squashfs，内含一个 `base.raw`，需要 `raw_size`；见第 5 节）；容器/oci 必须是 `squashfs`。 |
+| `raw_size` | 字节 | – | 仅 `raw-squashfs`：squashfs 内磁盘镜像的大小（由 `--compress` / `images compress` / `flatten --compress` 写入）。 |
+| `base` | 路径 | – | 基础文件：相对镜像目录（`base.raw` / `base.raw.sqfs` / `base.squashfs`，pull/import 写出的形式）或加载器文件系统上的绝对路径。`boot` 不支持 `://` URL。 |
+| `sha256` | 64 位十六进制 | – | 基础文件校验和（`raw-squashfs` 为 `.sqfs` 文件的校验和），启动时校验（`verify.base_checksum`）。 |
 | `kernel.path` | 客户系统内路径 | – | VM：客户根文件系统里的内核（如 `/boot/vmlinuz`）。VM 启动必填。 |
 | `kernel.initrd` | 客户系统内路径 | – | VM：initrd（需要同时有 `kernel.path`）。 |
 | `kernel.cmdline` | 字符串 | – | VM：内核命令行（`root=`/`ro`/`rw` 会被加载器替换；之后追加 `boot.kernel_cmdline_extra`）。 |
@@ -524,8 +542,9 @@ usage:
   omloader images list [--source S] [--mirror M] [--type container|vm] [--os X] [--release R] [--variant V] [--arch amd64] [--offline] [-c omloader.yaml]
   omloader pull lxc:<os>/<release>[/<variant>] [--vm|--container] [--arch amd64] [--name N] [--out IMAGES_ROOT] [--source S] [--mirror M] [--variant V]
   omloader pull docker:<image[:tag]> [--mirror auto|ID|official] [--name N] [--out IMAGES_ROOT] [--experimental-oci]   # EXPERIMENTAL, on by default; uses the bundled crane (sources.md)
-            [-c omloader.yaml] [--offline] [--force] [--no-probe] [--tmp DIR]
-  omloader import lxd-vm PATH --name N --out IMAGES_ROOT [--no-probe]   (disk.qcow2 | dir with disk.qcow2 [+lxd.tar.xz])
+            [-c omloader.yaml] [--offline] [--force] [--no-probe] [--compress] [--tmp DIR]
+  omloader import lxd-vm PATH --name N --out IMAGES_ROOT [--no-probe] [--compress]   (disk.qcow2 | dir with disk.qcow2 [+lxd.tar.xz])
+  omloader images compress NAME [--images-root DIR] [--snapshots-root DIR] [--keep-raw]   (lxd-vm: base.raw -> base.raw.sqfs 就地转换)
   omloader source list|test [NAME] [--mirror M] [-c omloader.yaml] [--offline]   (M: official | auto | a server id from sources.yaml; docs/sources.md)
   omloader source ref IMAGE [--source dockerhub] [--mirror M] [-c omloader.yaml]    (Docker Hub image reference rewritten for a proxy mirror; experimental)
   omloader cache ls|gc [--max-size-gb N] [-c omloader.yaml]
@@ -565,7 +584,7 @@ Boot: omloader boot --image <image> [--snapshot current|base|<label>] [--ephemer
 - **GPU 初始化错误 / 黑屏（如 AMD 上的 `fatal error during GPU init`）。** ISO 在 live 根文件系统中内置 amdgpu（`firmware-amd-graphics`）、Intel i915 GuC/HuC（`firmware-intel-graphics`）、bnx2/bnx2x 网卡、Realtek、Intel 无线及 misc 固件；NVIDIA 使用免固件的 nouveau/efifb。绕过办法：在内核参数中加 `nomodeset` / `amdgpu.modeset=0`（F6 菜单：对条目按 `e`；或用 ISO 自己 GRUB 菜单的「Safe display」条目）；控制台仍可通过固件帧缓冲工作。反馈问题：进入 shell（`S`）后发送 `dmesg | grep -i -E 'amdgpu|firmware'` 的输出。
 - **Secure Boot。** 不支持（没有签名的 shim/内核）。请在固件设置里关闭。
 - **NTFS。** NTFS 分区（包括存放 ISO 的分区）由第一阶段优先用内核驱动（`ntfs3`，否则 `ntfs`）挂载，失败再回退 ntfs-3g（FUSE）。若 Windows 让卷处于休眠（快速启动）或脏状态，则以**只读**挂载：镜像可读，但其上的存储文件不可用（快照只在内存里）。请彻底关闭 Windows（`shutdown /s /t 0`）或运行 `chkdsk`。
-- **exFAT 与稀疏文件。** exFAT 不能创建稀疏文件，所以 `store create` 和 `ext4-file` 数据卷会立即占满全部大小（20G 以上会很慢）；vfat 文件限制 < 4 GiB。可以减小 `--size`，或改用 `OMLOADER` ext4 分区。
+- **exFAT 与稀疏文件。** raw 的 `base.raw` 在这里要占满全部大小：用 `omloader images compress` 转换 VM 镜像（第 5 节）。exFAT 不能创建稀疏文件，所以 `store create` 和 `ext4-file` 数据卷会立即占满全部大小（20G 以上会很慢）；vfat 文件限制 < 4 GiB。可以减小 `--size`，或改用 `OMLOADER` ext4 分区。
 - **关机后快照消失。** 没有找到存储（日志里 `SNAPOK=0`）：创建存储文件或 `OMLOADER` 分区（[第 3 节](#3-安装到-ventoy-盘)）。
 - **VM 客户系统：`update-grub`/ESP 报错。** 客户的 `/boot/efi` 刻意不挂载（`boot.vm_fix_esp_fstab`）：客户系统由 `kexec` 启动，从不使用 ESP；要写入 ESP 的工具无处可写。
 - **VM 镜像无法启动 / “no ext4/xfs root partition”。** 支持：UEFI/GPT 磁盘，ext4 或 xfs 根分区且内核与 initrd 在 `/boot` 下（设置 `kernel.path`/`kernel.initrd`、`kernel.root_partition`）；不支持 LVM/LUKS 根；仅在 Debian 风格（initramfs-tools）客户系统上验证过。

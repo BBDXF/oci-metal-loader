@@ -113,3 +113,39 @@ func TestConvertErrorENOSPC(t *testing.T) {
 		t.Fatal(e)
 	}
 }
+
+type sqRunner struct {
+	boot.DryRunner
+	size int
+}
+
+func (s *sqRunner) Run(name string, args ...string) (string, error) {
+	if name == "mksquashfs" {
+		s.Cmds = append(s.Cmds, name)
+		return "", os.WriteFile(args[1], make([]byte, s.size), 0o644)
+	}
+	return s.DryRunner.Run(name, args...)
+}
+
+func TestCompressVM(t *testing.T) {
+	tmp := t.TempDir()
+	os.WriteFile(filepath.Join(tmp, "base.raw"), make([]byte, 1<<20), 0o644)
+	y := map[string]any{"format": "raw", "base": "base.raw"}
+	o := Options{Runner: &sqRunner{size: 500}, Warn: io.Discard}
+	y, err := compressVM(o, tmp, y)
+	if err != nil || y["format"] != "raw-squashfs" || y["base"] != "base.raw.sqfs" || y["raw_size"] != int64(1<<20) {
+		t.Fatal(y, err)
+	}
+	if _, err := os.Stat(filepath.Join(tmp, "base.raw")); err == nil {
+		t.Error("raw must be removed")
+	}
+	// no gain: keep the raw disk and fail
+	os.WriteFile(filepath.Join(tmp, "base.raw"), make([]byte, 1<<20), 0o644)
+	o.Runner = &sqRunner{size: 2 << 20}
+	if _, err := compressVM(o, tmp, map[string]any{}); err == nil || !strings.Contains(err.Error(), "gained nothing") {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(tmp, "base.raw")); err != nil {
+		t.Error("raw kept on failure")
+	}
+}

@@ -133,7 +133,7 @@ func TestOldVMTypeRejected(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 	i = write(t, "image2.yaml", strings.Replace(goodImage, "format: raw", "format: squashfs", 1))
-	if _, err := Load("", i); err == nil || !strings.Contains(err.Error(), "type lxd-vm requires format raw") {
+	if _, err := Load("", i); err == nil || !strings.Contains(err.Error(), "type lxd-vm requires format raw or raw-squashfs") {
 		t.Fatalf("got %v", err)
 	}
 }
@@ -202,5 +202,15 @@ func TestGuestInitDefaults(t *testing.T) {
 	}
 	if errs := r.Validate(); len(errs) > 0 {
 		t.Errorf("defaults invalid: %v", errs)
+	}
+}
+
+func TestRawSquashfsNeedsRawSize(t *testing.T) {
+	y := strings.Replace(goodImage, "format: raw", "format: raw-squashfs", 1)
+	if _, err := Load("", write(t, "i1.yaml", y)); err == nil || !strings.Contains(err.Error(), "raw_size") {
+		t.Fatalf("got %v", err)
+	}
+	if _, err := Load("", write(t, "i2.yaml", y+"raw_size: 1048576\n")); err != nil {
+		t.Fatal(err)
 	}
 }

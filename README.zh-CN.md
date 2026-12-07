@@ -210,7 +210,8 @@ F6 菜单会列出 `omloader/lives/*.iso` 的每个文件（通配，任意名�
 - NTFS 挂载顺序：`ntfs3` → `ntfs`（7.x 驱动）→ ntfs-3g。请关闭 Windows 快速启动/休眠，否则卷以只读挂载。
 
 **空间规划**
-- exFAT 没有稀疏文件：基础镜像或 `store.img` 按完整虚拟大小占用。VM 镜像按整盘大小计，容器按 squashfs 大小计，再加快照增长和 20-30 % 余量。
+- exFAT 没有稀疏文件：基础镜像或 `store.img` 按完整虚拟大小占用。VM 镜像按整盘大小计（或压缩存放：`omloader import lxd-vm ... --compress` / `omloader images compress NAME` → `format: raw-squashfs`，内含 `base.raw` 的 zstd squashfs，通常只占 15-50 %），容器按 squashfs 大小计，再加快照增长和 20-30 % 余量。
+- 导入 VM 磁盘前，请先在客户机里清零或 trim 空闲空间（`fstrim -av`、`zerofree`）；同一个系统优先用一个底座的快照分支，而不是多次导入。见 docs/INSTALL.zh-CN.md 第 5 节。
 - `vm_root_size`（默认 20G）在 COW 层内扩展最后一个主分区（GPT/MBR；ext4/xfs/btrfs）；MBR 逻辑分区会跳过并警告，失败只警告。flatten/export 使用扩容后的大小（`tree.json` 的 `origin_bytes`），请据此预留空间。
 - 下载、转换、解包前会先检查剩余空间；启动时若 store 剩余 < 1 GiB 或 < 5 % 会警告。不要让 COW 层写满，否则客户机会损坏。
 - 示例，64 GB U 盘 *（仅示意，未测试）*：数据约 28 GB，OMLOADER ext4 约 32 GB，约 4 GB 保留。

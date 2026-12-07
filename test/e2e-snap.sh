@@ -17,7 +17,7 @@ if [ -z "${SKIP_BUILD:-}" ]; then
   # vm_root_size off: the VM root stays 1 GiB. flatten/export copy base-size bytes; with the default 20G growth the guest's new files
   # can land in the grown area (beyond the base size) and are lost in a flat image (the 20G growth itself is covered by e2e-vmroot)
   rm -rf $W/snapx; mkdir -p $W/snapx/omloader; printf 'guest_defaults:\n  vm_root_size: off\n' > $W/snapx/omloader/boot.yaml
-  P1_MB=${P1_MB:-2300} DISK_GB=4 NAME=omlfixture NO_VM=${NO_VM:-} VTOY_EXTRA=$W/snapx $T/make-disk.sh
+  P1_MB=${P1_MB:-3400} DISK_GB=5 NAME=omlfixture NO_VM=${NO_VM:-} VTOY_EXTRA=$W/snapx $T/make-disk.sh
 fi
 set +e
 cp --sparse=always $O/usb.raw $O/usb-run.raw; export DISK=$O/usb-run.raw
@@ -33,6 +33,7 @@ hook() { # log  (hook body on stdin)
   rm -rf $W/hk; mkdir -p $W/hk
   printf 'snapshot:\n  retention:\n    keep_last: 1\n    keep_tagged: true\n' > $W/hk/omloader.yaml
   printf 'snapshot:\n  retention:\n    min_free_percent: 99\n' > $W/hk/guard.yaml
+  printf 'guest_defaults:\n  vm_root_size: off\n' > $W/hk/vmoff.yaml   # flatten/export of the 1 GiB fixture must not use the default 20G grown origin (does not fit the test disk)
   { cat <<'HEAD'
 S="--root /mnt/snap/snapshots --images-root /mnt/images/omloader/images"
 t() { n=$1; shift; echo "TAG:$n:BEGIN"; "$@" 2>&1; echo "TAG:$n:RC=$?"; echo "TAG:$n:END"; }
@@ -215,8 +216,17 @@ t revert omloader snapshot revert omlfixture V1 $S
 t verify omloader snapshot verify omlfixture $S
 t qcow omloader snapshot export omlfixture V1 --qcow2 /mnt/snap/x.qcow2 $S
 t qcow_info sh -c 'qemu-img info /mnt/snap/x.qcow2 | head -3; rm -f /mnt/snap/x.qcow2'
-t flatten omloader snapshot flatten omlfixture V1 --name omlfixture-flat $S
+t flatten omloader snapshot flatten omlfixture V1 --name omlfixture-flat -c /mnt/stage/vmoff.yaml $S
 t flat_ls sh -c 'ls -ls /mnt/images/omloader/images/omlfixture-flat'
+t flatten_c omloader snapshot flatten omlfixture V1 --name omlfixture-cflat --compress -c /mnt/stage/vmoff.yaml $S
+t cflat_ls sh -c 'ls -l /mnt/images/omloader/images/omlfixture-cflat; grep -E "^(format|raw_size|base):" /mnt/images/omloader/images/omlfixture-cflat/image.yaml'
+t compress_conv omloader images compress omlfixture-flat --images-root /mnt/images/omloader/images --snapshots-root /mnt/snap/snapshots
+t conv_ls sh -c 'ls -l /mnt/images/omloader/images/omlfixture-flat; grep -E "^(format|raw_size|base):" /mnt/images/omloader/images/omlfixture-flat/image.yaml'
+t perf sh -c 'I=/mnt/images/omloader/images; B=$I/omlfixture/base.raw; Q=$I/omlfixture-cflat/base.raw.sqfs
+  echo RATIO raw=$(stat -c %s $B) sqfs=$(stat -c %s $Q)
+  sync; echo 3 > /proc/sys/vm/drop_caches; echo RAWDD; dd if=$B of=/dev/null bs=1M 2>&1 | tail -1
+  mkdir -p /mnt/sq; mount -t squashfs -o ro,loop $Q /mnt/sq; sync; echo 3 > /proc/sys/vm/drop_caches; echo SQDD; dd if=/mnt/sq/base.raw of=/dev/null bs=1M 2>&1 | tail -1
+  L=$(losetup -r -f --show /mnt/sq/base.raw); echo 3 > /proc/sys/vm/drop_caches; echo SQLOOPDD; dd if=$L of=/dev/null bs=1M 2>&1 | tail -1; losetup -d $L; umount /mnt/sq'
 BODY
 [ "$(rc hv2 del_v1)" != 0 ] && sect hv2 del_v1 | grep -q 'not supported' && sect hv2 del_v1 | grep -q flatten && pass "hv2: VM delete of a snapshot with a child (would merge) is refused with the flatten hint" || fail "hv2: del_v1: $(sect hv2 del_v1)"
 [ "$(rc hv2 del_base)" != 0 ] && pass "hv2: base cannot be deleted" || fail "hv2: del base"
@@ -225,6 +235,12 @@ eq "$(rc hv2 verify)" 0 "hv2: VM verify clean"
 [ "$(rc hv2 qcow)" = 0 ] && sect hv2 qcow_info | grep -q 'file format: qcow2' && pass "hv2: dm export --qcow2 (qemu-img in the Debian loader) produced a valid qcow2" || fail "hv2: qcow: $(sect hv2 qcow | tr '\n' ' ')"
 eq "$(rc hv2 flatten)" 0 "hv2: VM flatten V1 -> omlfixture-flat (dmsetup stack + dd)"
 sect hv2 flat_ls | grep -q base.raw && pass "hv2: flattened base.raw exists" || fail "hv2: flat_ls"
+eq "$(rc hv2 flatten_c)" 0 "hv2: VM flatten --compress V1 -> omlfixture-cflat (raw-squashfs)"
+sect hv2 cflat_ls | grep -q 'base.raw.sqfs' && sect hv2 cflat_ls | grep -q 'format: raw-squashfs' && sect hv2 cflat_ls | grep -q 'raw_size:' && ! sect hv2 cflat_ls | grep -q ' base.raw$' && pass "hv2: compressed flat image = base.raw.sqfs + raw-squashfs yaml, no base.raw" || fail "hv2: cflat_ls: $(sect hv2 cflat_ls | tr '\n' ' ')"
+eq "$(rc hv2 compress_conv)" 0 "hv2: images compress omlfixture-flat (in-place converter)"
+sect hv2 conv_ls | grep -q 'base.raw.sqfs' && ! sect hv2 conv_ls | grep -q ' base.raw$' && pass "hv2: converted image has only base.raw.sqfs" || fail "hv2: conv_ls: $(sect hv2 conv_ls | tr '\n' ' ')"
+echo "--- compression + read throughput (cold cache, 1M blocks, in the loader VM):"; sect hv2 perf | grep -E 'RATIO|DD|copied|MB/s|GB/s'
+eq "$(rc hv2 perf)" 0 "hv2: perf measurement ran"
 guest v3 omlfixture ""
 eq "$(val v3 OMLOADER_COUNTER)" "3" "v3: after revert V1 the counter is back to V1's state + 1 (2 -> 3)"
 guest v4 omlfixture base
@@ -237,7 +253,23 @@ eq "$(rc hv3 revert_base)" 0 "hv3: VM revert base"
 guest v5 omlfixture ""
 eq "$(val v5 OMLOADER_COUNTER)" "1" "v5: after revert base the VM starts from the original image (counter 1)"
 guest v6 omlfixture-flat ""
-eq "$(val v6 OMLOADER_COUNTER)" "3" "v6: flattened VM boots with V1's merged state (2 -> 3)"
+eq "$(val v6 OMLOADER_COUNTER)" "3" "v6: flattened VM (converted in place to raw-squashfs) boots with V1's merged state (2 -> 3)"
+guest v7 omlfixture-cflat ""
+eq "$(val v7 OMLOADER_COUNTER)" "3" "v7: flatten --compress image (raw-squashfs base) boots: V1 state + 1"
+hook hv4 <<'BODY'
+t create omloader snapshot create omlfixture-cflat C1 $S
+BODY
+eq "$(rc hv4 create)" 0 "hv4: snapshot C1 on the compressed base"
+guest v8 omlfixture-cflat ""
+eq "$(val v8 OMLOADER_COUNTER)" "4" "v8: compressed base, live layer on top of C1: counter 4"
+hook hv5 <<'BODY'
+t revert omloader snapshot revert omlfixture-cflat C1 $S
+t verify omloader snapshot verify omlfixture-cflat --deep $S
+BODY
+eq "$(rc hv5 revert)" 0 "hv5: revert C1 on the compressed base"
+eq "$(rc hv5 verify)" 0 "hv5: verify --deep (sha256 of the .sqfs)"
+guest v9 omlfixture-cflat ""
+eq "$(val v9 OMLOADER_COUNTER)" "4" "v9: after revert C1 the compressed-base VM is back at C1's state + 1 (3 -> 4)"
 fi
 [ $FAIL = 0 ] && echo "E2E-SNAP: ALL PASS" || echo "E2E-SNAP: FAILED"
 exit $FAIL

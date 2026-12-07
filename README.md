@@ -210,7 +210,8 @@ The F6 menu lists every `omloader/lives/*.iso` (glob, any name, no spaces), so `
 - NTFS mount order: `ntfs3` → `ntfs` (7.x driver) → ntfs-3g. Turn Windows Fast Startup/hibernation off, or the volume is mounted read-only.
 
 **Free space**
-- exFAT has no sparse files: a base image or `store.img` costs its full virtual size. Count VM images at full disk size, containers at squashfs size, plus snapshot growth and 20-30 % headroom.
+- exFAT has no sparse files: a base image or `store.img` costs its full virtual size. Count VM images at full disk size (or store them compressed: `omloader import lxd-vm ... --compress` / `omloader images compress NAME` -> `format: raw-squashfs`, a zstd squashfs holding `base.raw`, often 15-50 % of the size), containers at squashfs size, plus snapshot growth and 20-30 % headroom.
+- Before importing a VM disk, zero or trim free space in the guest (`fstrim -av`, `zerofree`); and prefer snapshot branches of one base over importing the same OS several times. See docs/INSTALL.md section 5.
 - `vm_root_size` (default 20G) grows the last primary GPT/MBR partition (ext4/xfs/btrfs) inside the COW layer; MBR logical partitions are skipped with a warning, failures only warn. Flatten/export use the grown size (`origin_bytes` in `tree.json`), so budget for it.
 - Downloads, conversions and unpacking check free space first; boot warns when the store has < 1 GiB or < 5 % free. Never let a COW layer fill up: the guest breaks.
 - Example, 64 GB stick *(illustrative, untested)*: data ~28 GB, OMLOADER ext4 ~32 GB, ~4 GB spare.

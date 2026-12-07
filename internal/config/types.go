@@ -222,12 +222,17 @@ type Policy struct {
 }
 
 // Image is a per-image image.yaml.
+// FormatRawSquashfs: lxd-vm base stored as a zstd squashfs holding a single base.raw (smaller on exFAT, which has no sparse files).
+const FormatRawSquashfs = "raw-squashfs"
+
 type Image struct {
-	Name      string       `yaml:"name" json:"name"`
-	Type      string       `yaml:"type" json:"type"`
-	Format    string       `yaml:"format" json:"format"`
-	Base      string       `yaml:"base" json:"base"`
-	SHA256    string       `yaml:"sha256" json:"sha256"`
+	Name   string `yaml:"name" json:"name"`
+	Type   string `yaml:"type" json:"type"`
+	Format string `yaml:"format" json:"format"`
+	Base   string `yaml:"base" json:"base"`
+	SHA256 string `yaml:"sha256" json:"sha256"`
+	// RawSize: virtual size in bytes of the disk inside a raw-squashfs base (base.raw.sqfs holding one base.raw).
+	RawSize   int64        `yaml:"raw_size" json:"raw_size"`
 	Kernel    Kernel       `yaml:"kernel" json:"kernel"`
 	Snapshots ImageSnaps   `yaml:"snapshots" json:"snapshots"`
 	Runtime   Runtime      `yaml:"runtime" json:"runtime"`

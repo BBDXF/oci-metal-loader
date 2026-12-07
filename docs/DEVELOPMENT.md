@@ -47,7 +47,7 @@ scope. What is left is M5, polish and optimisations; real-hardware testing is po
 
 ### Next steps (queued, not started)
 
-1. **Optimisations** (deliberately postponed until the core is finished): COW size margin (dm-snapshot needs ~0.4 % more than the base size in the worst case; currently the COW is sized exactly to the base) and usage warnings; storing `base.raw` inside squashfs to save space on exFAT (no sparse files); VM data volumes; hot snapshots from a running guest; more LXD images in a compatibility matrix (currently one container and one VM fixture only); LXD template rendering / cloud-init.
+1. **Optimisations** (deliberately postponed until the core is finished): COW size margin (dm-snapshot needs ~0.4 % more than the base size in the worst case; currently the COW is sized exactly to the base) and usage warnings; VM data volumes; hot snapshots from a running guest; more LXD images in a compatibility matrix (currently one container and one VM fixture only); LXD template rendering / cloud-init.
 2. M5 (device isolation, LUKS). Real-hardware testing: later.
 
 Out of scope by decision: Secure Boot, and an `omloader install` installer (omloader is deliberately bound to Ventoy: put the ISO on a Ventoy stick).
@@ -233,6 +233,12 @@ Kernel/initrd paths are resolved *inside* the image root (absolute symlinks like
 `kernel.inject_modules` is ignored (warning). Storage filesystems stay mounted in the initramfs after switch_root (not cleanly unmounted at poweroff; see Known limitations: nothing on the guest disk may be changed, so the VM path has no shutdown hook).
 
 `cache.offline`: `auto` | `on` (never go online) | `off` (always check upstream).
+
+## Compressed VM base: `format: raw-squashfs` (done)
+`base.raw.sqfs` = zstd squashfs (256K blocks, level 12; `internal/boot/sqraw.go`) with exactly one file `base.raw`; `image.yaml` carries `raw_size` (virtual disk bytes, so planning needs no mount) and `sha256` is of the `.sqfs`.
+Loader (`boot.Execute`, `FlattenDM`/`ExportDM`): `losetup -r` the sqfs, `mount -t squashfs -o ro` on `/run/omloader/base-<image>`, then `losetup -r` the inner `base.raw` as the dm-snapshot origin; teardown is dm -> inner loop -> umount -> sqfs loop.
+Guest initramfs (`GuestAssemble`, `plan.json` `base_squash`): the host fs holding the `.sqfs` is mounted (a dm-linear FIEMAP window is not possible), the sqfs is loop-mounted on `/omlmnt-base`, the `squashfs` module is added to the injected modules. A guest kernel without squashfs cannot boot such an image (error from `mount`).
+Creation: `import lxd-vm --compress` / `pull --compress` (raw -> `mksquashfs base.raw`), `snapshot flatten --compress` (the top device is streamed as a tar into `mksquashfs - -tar`, no raw temp file), `omloader images compress NAME` (in place; updates `image.yaml` and `tree.json` `base_sha256`, removes `base.raw`). Space: estimate 50 % of raw (or the source ratio) + 64 MiB before, size verified after (no gain = error, raw kept). Opt-in; raw remains the default. Measured on the 1 GiB Debian fixture in QEMU: 159 MiB (15.5 %), sequential read 650-720 MB/s vs 2.4 GB/s raw (page-cache hit on the host). Covered by `test/e2e-snap.sh` (flatten --compress, in-place convert, boot, snapshot + revert, verify --deep).
 
 ## Containers: `type: lxd-container` (and experimental `type: oci`) (M3: squashfs + overlayfs, loader kernel, no kexec)
 `omloader boot --image NAME` dispatches on `image.yaml` `type`. `lxd-vm` = M1 above. Container images (`format: squashfs`,
