@@ -25,3 +25,11 @@
 - 显示 `local|vfio`(vfio MVP 外)+ `debug_vnc`;退出动作 `poweroff|reboot|tui`;TPM、大页、pinning 等字段保留但校验报"未实现"(L1)。
 
 完整设计与计划见维护者的 `kvm-vm-design.md` / `kvm-vm-mvp-plan.md`。
+
+## devd 不变量(用户决定:不启动 kvm-vm 就不做任何 USB 转发)
+- `omloader devd` **不是常驻服务**:无 systemd unit、无 udev 规则、无自启动、不挂在 loader 启动路径、宿主启动时不做 chmod/ACL/驱动解绑。
+- 只作为**某一个运行中 kvm-vm 会话的子进程**:L2 在 QEMU 的 QMP 套接字就绪后启动 `omloader devd run --config <run>/devd.json --pid <qemu-pid>`;无存活 QMP 套接字时 `run` 拒绝启动(`ErrNoVM`);同一 VM 第二个实例拒绝(`devd.lock` flock);QEMU 退出(套接字不可连/pid 消失,约 4 s 内)即退出并执行还原。
+- 在 QEMU 存在之前不触碰任何 USB/evdev 节点:占位设备与 `input-linux` 对象都经 QMP 创建;只有 `plan|ports|status` 只读命令可在无 VM 时使用。
+- 崩溃兜底:L2 在其清理路径(QEMU 退出/崩溃后,等价 ExecStopPost)调用 `omloader devd restore --run-dir <run>`(幂等,只按 `devd-restore.json` 记录行事:QMP 仍在则 object-del/device_del,再对无驱动的接口 `drivers_probe` 重新绑定)。
+- 状态文件 `<run>/devd-status.json`(schema `devd.Status`,TUI 用 `omloader devd status --json`)。
+- QEMU 的 QMP chardev 同时只服务一个客户端:devd 用短会话(每次 reconcile 拨号-批量-关闭),L2 的 QMP 使用也应短会话,或自行另开一个 monitor。
