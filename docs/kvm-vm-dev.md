@@ -3,6 +3,8 @@
 分支 `feature/kvm-vm`(自 origin/main)。契约:`internal/kvm/contract.go` 与 `internal/kvm/devdcfg/`(L0 冻结,改动请找 L0)。
 
 ## 泳道与写入范围(互不重叠)
+状态:L0、L1、L3、L5 已完成并合入;**L2 为下一步**;L4、L6、L7 待做。
+
 | 泳道 | 内容 | 独占文件 |
 |---|---|---|
 | L0 | 契约、子命令空壳、`runBoot` 分派 | `internal/kvm/{contract,boot}.go`、`devdcfg/` |
