@@ -123,7 +123,7 @@ func (e *Env) Preflight(o PreflightOpts) []Check {
 			add("qemu", "fail", "qemu-system-x86_64 not found: attach the add-on (`omloader kvm addon attach`)")
 		}
 	} else {
-		add("qemu", "ok", qemu)
+		add("qemu", "ok", "%s", qemu)
 		if o.NeedLibs {
 			e.libsCheck(&cs, "qemu", qemu)
 		}
@@ -132,31 +132,31 @@ func (e *Env) Preflight(o PreflightOpts) []Check {
 		if c := e.OVMFCode(o.Img.SecureBoot); c == "" {
 			add("ovmf", "fail", "OVMF firmware not found (secure_boot=%v): the add-on must ship the ovmf package", o.Img.SecureBoot)
 		} else {
-			add("ovmf", "ok", c)
+			add("ovmf", "ok", "%s", c)
 		}
 	}
 	if o.Local {
-		if cage, err := e.LookPath("cage"); err != nil {
-			add("cage", "fail", "cage not found: attach the add-on")
-		} else {
-			add("cage", "ok", cage)
-			if o.NeedLibs {
-				e.libsCheck(&cs, "cage", cage)
-			}
-		}
 		if g, _ := filepathGlob(e.path("/dev/dri/card*")); len(g) == 0 {
 			add("drm", "warn", "no /dev/dri/card*: no local display possible; the VM runs headless (use debug_vnc to look at it)")
 		} else {
 			add("drm", "ok", "%d DRM device(s) (pixman renderer on dumb buffers; no GL needed)", len(g))
-		}
-		if st, err := os.Stat(e.path("/usr/share/X11/xkb")); err != nil || !st.IsDir() {
-			add("xkb", "warn", "xkb data (/usr/share/X11/xkb) missing: cage cannot map keys (xkb-data must be in the add-on)")
-		}
-		if o.NeedLibs {
-			if g, _ := filepathGlob(e.path("/usr/lib/*/qemu/ui-sdl.so")); len(g) > 0 {
-				e.libsCheck(&cs, "sdl-ui", g[0])
+			if cage, err := e.LookPath("cage"); err != nil {
+				add("cage", "fail", "cage not found: attach the add-on")
 			} else {
-				add("sdl-ui", "warn", "QEMU SDL UI module (ui-sdl.so) not found: `-display sdl` needs it")
+				add("cage", "ok", "%s", cage)
+				if o.NeedLibs {
+					e.libsCheck(&cs, "cage", cage)
+				}
+			}
+			if st, err := os.Stat(e.path("/usr/share/X11/xkb")); err != nil || !st.IsDir() {
+				add("xkb", "warn", "xkb data (/usr/share/X11/xkb) missing: cage cannot map keys (xkb-data must be in the add-on)")
+			}
+			if o.NeedLibs {
+				if g, _ := filepathGlob(e.path("/usr/lib/*/qemu/ui-sdl.so")); len(g) > 0 {
+					e.libsCheck(&cs, "sdl-ui", g[0])
+				} else {
+					add("sdl-ui", "warn", "QEMU SDL UI module (ui-sdl.so) not found: `-display sdl` needs it")
+				}
 			}
 		}
 	}
@@ -164,7 +164,7 @@ func (e *Env) Preflight(o PreflightOpts) []Check {
 		if v, err := e.LookPath("virtiofsd"); err != nil {
 			add("virtiofsd", "fail", "virtiofsd not found (shares.folder.enabled needs it)")
 		} else {
-			add("virtiofsd", "ok", v)
+			add("virtiofsd", "ok", "%s", v)
 		}
 	}
 	return cs

@@ -29,8 +29,9 @@ type ProcSpec struct {
 	Name    string
 	Argv    []string
 	Env     []string
-	LogFile string // stdout+stderr (unless Inherit)
-	Inherit bool   // stdin/stdout/stderr are the launcher's (cage needs the console; debug serial)
+	LogFile string // stdout+stderr go here unless Stdout
+	Stdin   bool   // inherit the launcher's stdin (cage needs the console)
+	Stdout  bool   // inherit stdout/stderr (debug serial on the outer console)
 }
 
 // Proc is a started child.
@@ -62,8 +63,11 @@ func (OSStarter) Start(s ProcSpec) (Proc, error) {
 	cmd := exec.Command(s.Argv[0], s.Argv[1:]...)
 	cmd.Env = append(os.Environ(), s.Env...)
 	p := &osProc{cmd: cmd, done: make(chan error, 1)}
-	if s.Inherit {
-		cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+	if s.Stdin {
+		cmd.Stdin = os.Stdin
+	}
+	if s.Stdout {
+		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	} else if s.LogFile != "" {
 		f, err := os.OpenFile(s.LogFile, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
 		if err != nil {
@@ -105,6 +109,7 @@ type Env struct {
 	// AttachAddon mounts the add-on (nil = cannot); called at most once when qemu is missing.
 	AttachAddon func() error
 	SelfBin     string // omloader binary (for `devd run|restore`)
+	KillPID     func(pid int, sig syscall.Signal) error
 	Rand        func() string
 	Out, Err    io.Writer
 }
@@ -113,7 +118,7 @@ type Env struct {
 func NewEnv(out, errw io.Writer) *Env {
 	self, _ := os.Executable()
 	e := &Env{R: &boot.ExecRunner{}, Procs: OSStarter{}, QMP: DialQMP, Clock: realClock{}, RunRoot: RunRoot,
-		LookPath: exec.LookPath, SelfBin: self, Out: out, Err: errw, Rand: randHex}
+		LookPath: exec.LookPath, SelfBin: self, KillPID: syscall.Kill, Out: out, Err: errw, Rand: randHex}
 	e.AttachAddon = func() error { return NewAddon(e.R, out).Attach("") }
 	return e
 }
