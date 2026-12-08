@@ -78,6 +78,7 @@ func CageEnv(runtimeDir string) []string {
 		"WLR_RENDERER=pixman",        // software renderer: no EGL/GBM/Mesa
 		"WLR_NO_HARDWARE_CURSORS=1",  // DRM dumb buffers: draw the cursor in software
 		"WLR_LIBINPUT_NO_DEVICES=1",  // start even if no input device exists yet (hot-plug later)
+		"WLR_XWAYLAND=/bin/true",     // cage aborts when it cannot find Xwayland; the add-on ships none (lazy, only started for X clients: never)
 		"SDL_VIDEODRIVER=wayland",    // SDL talks to cage; never kmsdrm/x11
 		"SDL_RENDER_DRIVER=software", // SDL2 software renderer (no GL/GLES)
 	}
@@ -358,6 +359,9 @@ func (b *diskBuilder) root(dev string, ro bool, bi map[string]int) {
 	idx := b.k.Disk.BootIndex
 	if i, ok := bi["disk"]; ok {
 		idx = i
+	}
+	if idx == 0 && b.k.Debug.Kernel != "" {
+		idx = 1 // QEMU >= 9 reserves bootindex 0 for the -kernel linuxboot option ROM ("The bootindex 0 has already been used", found by e2e-kvm)
 	}
 	nq := b.vcpus
 	if nq > 8 {

@@ -566,7 +566,7 @@ func (e *Env) startVirtiofsd(p *Prepared) (Proc, error) {
 	var lastErr error
 	for _, sb := range []string{"chroot", "none"} {
 		os.Remove(p.Share)
-		argv := VirtiofsdArgv("", p.Share, p.ShareDir, p.Img.Shares.Folder.Readonly, sb)
+		argv := VirtiofsdArgv(e.findVirtiofsd(), p.Share, p.ShareDir, p.Img.Shares.Folder.Readonly, sb)
 		pr, err := e.Procs.Start(ProcSpec{Name: "virtiofsd", Argv: argv, LogFile: filepath.Join(p.Run, "virtiofsd.log")})
 		if err != nil {
 			return nil, err

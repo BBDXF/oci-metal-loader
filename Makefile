@@ -12,7 +12,7 @@ RSH  = $(if $(OML_REMOTE_PASS),sshpass -e )ssh -o StrictHostKeyChecking=no
 CONTAINER_ENGINE ?= $(shell command -v podman >/dev/null 2>&1 && echo podman || echo docker)
 export CONTAINER_ENGINE
 
-.PHONY: update-base screenshots bin payload payload-extra bundle test vet fmt version iso iso-local e2e-live-local sync iso-remote kvm-addon kvm-addon-remote fixture disk e2e e2e-oci e2e-snap e2e-live e2e-ui e2e-pull e2e-ventoy e2e-ntfs e2e-storefile-guests e2e-hostdisks e2e-isoscan e2e-store e2e-tui e2e-real e2e-autoboot e2e-init e2e-vmroot e2e-quick e2e-full help licenses clean clean-remote check-remote
+.PHONY: update-base screenshots bin payload payload-extra bundle test vet fmt version iso iso-local e2e-live-local sync iso-remote kvm-addon kvm-addon-remote fixture disk e2e e2e-oci e2e-snap e2e-live e2e-kvm e2e-ui e2e-pull e2e-ventoy e2e-ntfs e2e-storefile-guests e2e-hostdisks e2e-isoscan e2e-store e2e-tui e2e-real e2e-autoboot e2e-init e2e-vmroot e2e-quick e2e-full help licenses clean clean-remote check-remote
 
 version:
 	@echo $(VERSION)
@@ -91,6 +91,8 @@ e2e-snap: sync       ## snapshots: create/revert/delete/ephemeral/prune/flatten,
 	$(call run-one,e2e-snap.sh,)
 e2e-live: sync       ## live ISO: boot to TUI/shell, network, CA/TLS, tools, version info (about a minute)
 	$(call run-one,e2e-live.sh,)
+e2e-kvm: sync        ## kvm-vm: outer qemu (nested KVM) + add-on + cage/SDL on the outer VGA + devd hot-plug + snapshots/NVRAM (<=6 min; needs make kvm-addon-remote, fixture)
+	$(call run-one,e2e-kvm.sh,)
 e2e-ui: sync         ## console login/users/sudo, busybox fallback, clean fs after poweroff (optional, not in e2e-full)
 	$(call run-one,e2e-ui.sh,)
 e2e-pull: sync       ## online pull against a local simplestreams server, mirrors, offline cache

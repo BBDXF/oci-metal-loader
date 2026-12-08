@@ -18,7 +18,7 @@ qemu-system-x86_64
 -blockdev driver=host_device,node-name=osdisk-file,filename=/dev/mapper/oml-vm1-n1,cache.direct=on,cache.no-flush=off,aio=native,discard=unmap,read-only=on
 -blockdev driver=raw,node-name=osdisk,file=osdisk-file,read-only=on
 -object iothread,id=io1
--device virtio-blk-pci,drive=osdisk,serial=omloader-root,bootindex=0,iothread=io1,num-queues=6,write-cache=on
+-device virtio-blk-pci,drive=osdisk,serial=omloader-root,bootindex=1,iothread=io1,num-queues=6,write-cache=on
 -display none
 -device VGA
 -qmp unix:/run/omloader/kvm/vm1/qmp.sock,server,nowait

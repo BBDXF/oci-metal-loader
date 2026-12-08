@@ -1,0 +1,44 @@
+#!/bin/busybox sh
+# kvm-vm e2e guest (direct kernel boot, appended to the fixture initramfs: this /init replaces the fixture's).
+# Everything goes to the serial console (the inner serial.log/launcher stdout) AND tty0 (the VGA the host shows).
+export PATH=/bin:/sbin:/usr/bin:/usr/sbin
+/bin/busybox mount -t proc proc /proc; /bin/busybox mount -t sysfs sys /sys; /bin/busybox mount -t devtmpfs dev /dev
+say() { echo "$*" > /dev/ttyS0; echo "$*" > /dev/tty0; }
+for m in virtio_pci virtio_blk xhci_pci usb_storage usbhid hid_generic sd_mod evdev button; do modprobe $m 2>/dev/null; done
+sleep 1
+say "================ OMLKVM GUEST CONSOLE BANNER ================"
+say "OMLKVM_GUEST_OK kernel=$(uname -r)"
+D=$(ls /dev/vd? 2>/dev/null | head -1)
+if [ -n "$D" ]; then
+  say "OMLKVM_DISK $D sectors=$(cat /sys/block/${D#/dev/}/size)"
+  old=$(dd if=$D bs=16 count=1 2>/dev/null | tr -dc 'A-Za-z0-9=')
+  say "OMLKVM_DISK_OLD ${old:-empty}"
+  printf 'OMLKVM_WRITTEN=1\n' | dd of=$D bs=16 count=1 conv=notrunc 2>/dev/null; sync
+else say "OMLKVM_DISK none"; fi
+[ -e /dev/fb0 ] && say "OMLKVM_FB0 $(cat /sys/class/graphics/fb0/virtual_size 2>/dev/null)"
+# power button -> clean poweroff (what QMP system_powerdown does)
+for n in /sys/class/input/input*; do
+  if grep -q "Power Button" $n/name 2>/dev/null; then
+    for e in $n/event*; do (dd if=/dev/input/${e##*/} bs=24 count=1 >/dev/null 2>&1; say "OMLKVM_POWERBTN"; sync; poweroff -f) & done
+  fi
+done
+# report USB devices on every change: OMLKVM_USB <busid> <vid>:<pid> <speed> serial=<s> ; OMLKVM_USB_GONE <busid> serial=<s>
+: > /tmp/usb.prev
+i=0
+while :; do
+  : > /tmp/usb.now
+  for d in /sys/bus/usb/devices/*; do
+    [ -f $d/idVendor ] || continue
+    b=${d##*/}; case $b in usb*) continue;; esac
+    echo "$b $(cat $d/idVendor):$(cat $d/idProduct) $(cat $d/speed)M serial=$(cat $d/serial 2>/dev/null)" >> /tmp/usb.now
+  done
+  sort -o /tmp/usb.now /tmp/usb.now
+  if ! cmp -s /tmp/usb.now /tmp/usb.prev; then
+    while read l; do grep -qxF "$l" /tmp/usb.prev || say "OMLKVM_USB $l"; done < /tmp/usb.now
+    while read l; do grep -qxF "$l" /tmp/usb.now || say "OMLKVM_USB_GONE $l"; done < /tmp/usb.prev
+    cp /tmp/usb.now /tmp/usb.prev
+  fi
+  i=$((i+1)); [ $i = 5 ] && say "OMLKVM_HEARTBEAT"
+  [ $i -gt 600 ] && { say "OMLKVM_TIMEOUT"; poweroff -f; }
+  sleep 1
+done

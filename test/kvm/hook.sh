@@ -1,0 +1,116 @@
+#!/bin/bash
+# Runs INSIDE the outer loader VM (omloader.hook=1 -> /mnt/stage/hook.sh -> this file). Talks to the harness (test/e2e-kvm.sh) only through
+# the serial log: "E2EKVM:<MARK>" lines (the harness then acts through the OUTER qmp: screendump/device_add/device_del/system_powerdown) and
+# "TAG:<name>:BEGIN/RC=/END" sections with command output. Everything the inner VM does is real: cage+DRM on the outer VGA, devd, QEMU.
+export PATH=/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+unset DM_DISABLE_UDEV   # autoboot.service sets it; a normal shell/TUI session does not have it
+E=/run/e2e; RUN=/run/omloader/kvm/kvmt; IMG=/mnt/images/omloader/images/kvmt; SNAP=/mnt/snap/snapshots/kvmt
+S="--root /mnt/snap/snapshots --images-root /mnt/images/omloader/images"
+KR="--images-root /mnt/images/omloader/images --snap-root /mnt/snap/snapshots -c /mnt/images/omloader/boot.yaml"
+mkdir -p $E
+m() { echo "E2EKVM:$*"; }
+t() { local n=$1; shift; echo "TAG:$n:BEGIN"; "$@" 2>&1; echo "TAG:$n:RC=$?"; echo "TAG:$n:END"; }
+tsh() { local n=$1; shift; t $n bash -c "$*"; }
+usbdrv() { for i in /sys/bus/usb/devices/*:*; do [ -e $i ] && echo "${i##*/} $(basename "$(readlink $i/driver 2>/dev/null)")"; done | sort; }
+procs() { pgrep -af 'qemu-system|(^|/)cage( |$)|virtiofsd|omloader devd' | grep -v pgrep; }
+waitfor() { # file regex seconds [abort-file: give up as soon as it exists]
+  local i=0; while [ $i -lt $3 ]; do grep -qE "$2" $1 2>/dev/null && return 0; [ -n "$4" ] && [ -f "$4" ] && return 1; sleep 1; i=$((i+1)); done; return 1; }
+# start `omloader kvm run` the way the TUI/a shell does: as a child owning the console VT (cage needs a VT for its DRM session).
+# OML_VT=none runs it detached instead (diagnostics only).
+startvm() { # tag [args...]
+  local tag=$1; shift
+  rm -f $E/$tag.rc $E/$tag.out
+  : > $E/$tag.out
+  cat > $E/$tag.sh <<SH
+#!/bin/bash
+export PATH=$PATH
+omloader kvm run kvmt $KR $* > $E/$tag.out 2>&1
+echo \$? > $E/$tag.rc
+SH
+  chmod +x $E/$tag.sh
+  if [ "${OML_VT:-1}" = none ]; then $E/$tag.sh < /dev/null & else openvt -c 1 -f -w -- $E/$tag.sh > $E/$tag.openvt 2>&1 & fi
+}
+guestwait() { local i=0; while [ $i -lt ${2:-120} ]; do grep -q OMLKVM_GUEST_OK $E/$1.out 2>/dev/null && return 0; [ -f $E/$1.rc ] && return 1; sleep 1; i=$((i+1)); done; return 1; }
+
+m HOOK_START
+t doctor_pre omloader kvm doctor
+t attach omloader kvm addon attach
+t addon_status omloader kvm addon status
+tsh usr_mount 'findmnt -n -o TARGET,FSTYPE,OPTIONS /usr | head -3; findmnt -n -o TARGET,FSTYPE / | head -1'
+tsh sdl 'qemu-system-x86_64 -display help; command -v cage qemu-system-x86_64'
+t doctor omloader kvm doctor
+tsh dri 'ls -l /dev/dri/ /dev/kvm; cat /sys/class/drm/card*/device/driver/../../uevent 2>/dev/null | head -0; ls /sys/class/drm/'
+tsh plan_dry "omloader kvm run kvmt $KR --dry-run | cut -c1-230"
+# ---- invariants before any VM ----
+tsh pre_procs 'procs() { pgrep -af "qemu-system|(^|/)cage( |$)|virtiofsd|omloader devd" | grep -v pgrep; }; procs || echo NONE'
+t pre_devd_status omloader devd status --name kvmt
+usbdrv > $E/usbdrv.before; losetup -a | sort > $E/loops.before; dmsetup ls 2>&1 | sort > $E/dm.before
+tsh pre_usbdrv "cat $E/usbdrv.before"
+tsh pre_loops "cat $E/loops.before; echo ---; cat $E/dm.before"
+m PRE_RUN
+sleep 3
+
+# ================= run 1: exit action tui, uefi + NVRAM =================
+T0=$(date +%s)
+startvm run1
+if guestwait run1 150; then m "GUEST_UP1 after $(( $(date +%s) - T0 ))s"; else m GUEST_UP1_TIMEOUT; fi
+tsh r1_ps 'ps -eo pid,etimes,args | grep -E "qemu-system|cage|omloader devd|kvm run" | grep -v grep | cut -c1-150'
+tsh r1_order "echo qmp.sock=\$(stat -c %W $RUN/qmp.sock) qmp-ctl.sock=\$(stat -c %W $RUN/qmp-ctl.sock) devd.log=\$(stat -c %W $RUN/devd.log); ls -l --time-style=full-iso $RUN | cut -c1-120"
+tsh r1_cage_env "p=\$(pgrep -x cage | head -1); echo cage_pid=\$p; tr '\\0' '\\n' < /proc/\$p/environ | grep -E 'XDG|LIBSEAT|WLR|SDL'; ls -l /proc/\$p/fd | grep -E 'dri|tty|input' | head; cat /sys/class/tty/tty0/active"
+m SCREEN_READY
+sleep 10
+t r1_devd_status omloader devd status --json --run-dir $RUN
+t r1_devd_status_h omloader devd status --run-dir $RUN
+tsh r1_host_usb "lsusb 2>/dev/null || for d in /sys/bus/usb/devices/*; do [ -f \$d/idVendor ] && echo \${d##*/} \$(cat \$d/idVendor):\$(cat \$d/idProduct) \$(cat \$d/serial 2>/dev/null) \$(cat \$d/speed); done"
+tsh r1_host_drv "$(declare -f usbdrv); usbdrv"
+tsh r1_guest_usb "grep -E 'OMLKVM_(USB|DISK|FB0|GUEST)' $E/run1.out"
+tsh r1_logind 'systemctl show -p HandlePowerKey systemd-logind 2>/dev/null; loginctl show-session 2>&1 | head -0; grep -rE "^HandlePowerKey" /etc/systemd/logind.conf /etc/systemd/logind.conf.d 2>/dev/null; echo; systemd-inhibit --list --no-pager 2>&1 | head'
+tsh r1_state "ls -la $SNAP $SNAP/*.state 2>&1; cat $SNAP/tree.json 2>/dev/null | head -30; ls -la $SNAP/base.verified"
+tsh r1_dm 'dmsetup table 2>&1 | grep oml- ; losetup -a -l | cut -c1-160; ls /sys/class/input | head -0; grep -c . /proc/bus/input/devices'
+tsh r1_qemu_args "tr '\\0' ' ' < /proc/\$(cat $RUN/qemu.pid)/cmdline | fold -w 200"
+m HOTPLUG_READY
+if waitfor $E/run1.out 'OMLKVM_USB .*serial=HOTPLUG1' 50 $E/run1.rc; then m HOTPLUG_SEEN; else m HOTPLUG_TIMEOUT; fi
+t r1_devd_status_hp omloader devd status --run-dir $RUN
+tsh r1_guest_usb2 "grep -E 'OMLKVM_USB' $E/run1.out"
+m UNPLUG_READY
+if waitfor $E/run1.out 'OMLKVM_USB_GONE .*serial=HOTPLUG1' 50 $E/run1.rc; then m UNPLUG_SEEN; else m UNPLUG_TIMEOUT; fi
+tsh r1_devd_log "tail -30 $RUN/devd.log"
+m POWER_READY   # harness: outer QMP system_powerdown (the ACPI power button of the OUTER machine)
+if waitfor $E/run1.rc . 90; then m "RUN1_DONE rc=$(cat $E/run1.rc)"; else m RUN1_TIMEOUT; fi
+tsh r1_out "grep -v OMLKVM_HEARTBEAT $E/run1.out | cut -c1-220 | tail -40"
+tsh r1_logs "for f in $RUN/qemu.log $RUN/devd.log; do echo == \$f; tail -n 8 \$f | cut -c1-200; done"
+sleep 2
+# ---- invariants after the VM ----
+tsh post_procs 'pgrep -af "qemu-system|(^|/)cage( |$)|virtiofsd|omloader devd" | grep -v pgrep || echo NONE'
+tsh post_dm "dmsetup ls 2>&1 | grep -c oml- ; dmsetup ls | grep oml- || echo NONE; losetup -a | sort | diff - $E/loops.before && echo LOOPS_SAME; mount | grep -E 'omloader/base-|kvmt' || echo NO_STALE_MOUNTS"
+t post_devd_status omloader devd status --name kvmt
+tsh post_usbdrv "$(declare -f usbdrv); usbdrv | diff - $E/usbdrv.before && echo USBDRV_SAME"
+tsh post_logs "ls $RUN; tail -15 $RUN/devd.log | cut -c1-200"
+
+# ================= snapshot + NVRAM sidecar =================
+t snap_create omloader snapshot create kvmt S1 $S
+tsh snap_list "omloader snapshot list kvmt --tree $S; ls -la $SNAP $SNAP/*.state 2>&1"
+t snap_verify1 omloader snapshot verify kvmt $S
+
+# ================= run 2: boot "current" (new layer on S1): stamp, state inherited, revert =================
+startvm run2
+if guestwait run2 150; then m GUEST_UP2; else m GUEST_UP2_TIMEOUT; fi
+tsh r2_state "ls -la $SNAP $SNAP/*.state 2>&1; cat $SNAP/tree.json | tr -d ' \\n' | cut -c1-400; echo; for d in $SNAP/*.state; do echo \$d \$(sha256sum < \$d/OVMF_VARS.fd | cut -c1-12); done"
+tsh r2_out "grep -E 'verified|stamp|omloader:' $E/run2.out | head; echo ---; grep -E 'OMLKVM_DISK' $E/run2.out"
+pkill -TERM -f 'omloader kvm run kvmt'   # SIGTERM = what a console ^C/systemd stop sends: must become ACPI powerdown
+if waitfor $E/run2.rc . 90; then m "RUN2_DONE rc=$(cat $E/run2.rc)"; else m RUN2_TIMEOUT; fi
+tsh r2_post "pgrep -af 'qemu-system|(^|/)cage( |$)|omloader devd' | grep -v pgrep || echo NONE; dmsetup ls | grep oml- || echo NO_DM"
+tsh r2_out_tail "grep -v OMLKVM_HEARTBEAT $E/run2.out | cut -c1-200 | tail -12"
+t snap_revert omloader snapshot revert kvmt S1 $S
+tsh snap_after_revert "omloader snapshot list kvmt --tree $S; ls -la $SNAP $SNAP/*.state 2>&1"
+t snap_verify2 omloader snapshot verify kvmt $S
+
+# ================= run 3: exit action poweroff =================
+sed -i 's/^  exit: {action: tui}/  exit: {action: poweroff}/' $IMG/image.yaml
+tsh cfg_exit "grep -n exit $IMG/image.yaml"
+startvm run3
+if guestwait run3 150; then m GUEST_UP3; else m GUEST_UP3_TIMEOUT; fi
+m RUN3_STOPPING
+pkill -TERM -f 'omloader kvm run kvmt'
+sleep 60
+m RUN3_STILL_ALIVE_AFTER_60S

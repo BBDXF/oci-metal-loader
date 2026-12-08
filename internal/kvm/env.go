@@ -5,10 +5,12 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
+	"unsafe"
 
 	"omloader/internal/boot"
 )
@@ -50,6 +52,7 @@ type osProc struct {
 	cmd  *exec.Cmd
 	done chan error
 	log  *os.File
+	fg   bool // the child's process group was made the foreground group of the console
 }
 
 func (p *osProc) Pid() int                        { return p.cmd.Process.Pid }
@@ -77,6 +80,12 @@ func (OSStarter) Start(s ProcSpec) (Proc, error) {
 		cmd.Stdout, cmd.Stderr = f, f
 	}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if s.Stdin && isTTY(0) {
+		// cage drives the console VT (tcsetattr/KD ioctls). In a background process group the first such call stops it with SIGTTOU/SIGTTIN
+		// (found by test/e2e-kvm.sh: cage and qemu hung in state T until the QMP wait timed out): give the child's group the terminal.
+		cmd.SysProcAttr.Foreground, cmd.SysProcAttr.Ctty = true, 0
+		p.fg = true
+	}
 	if err := cmd.Start(); err != nil {
 		if p.log != nil {
 			p.log.Close()
@@ -85,6 +94,9 @@ func (OSStarter) Start(s ProcSpec) (Proc, error) {
 	}
 	go func() {
 		err := cmd.Wait()
+		if p.fg {
+			reclaimTTY()
+		}
 		if p.log != nil {
 			p.log.Close()
 		}
@@ -175,4 +187,20 @@ func (e *Env) devOf(path string) string {
 		src = r
 	}
 	return filepath.Base(src)
+}
+
+// isTTY reports whether fd is a terminal.
+func isTTY(fd uintptr) bool {
+	var t syscall.Termios
+	_, _, e := syscall.Syscall(syscall.SYS_IOCTL, fd, syscall.TCGETS, uintptr(unsafe.Pointer(&t)))
+	return e == 0
+}
+
+// reclaimTTY makes the launcher's own process group the foreground group of the console again (after the foreground child is gone;
+// writing to a TOSTOP terminal from a background group would stop us).
+func reclaimTTY() {
+	signal.Ignore(syscall.SIGTTOU)
+	defer signal.Reset(syscall.SIGTTOU)
+	pg := syscall.Getpgrp()
+	syscall.Syscall(syscall.SYS_IOCTL, 0, syscall.TIOCSPGRP, uintptr(unsafe.Pointer(&pg)))
 }

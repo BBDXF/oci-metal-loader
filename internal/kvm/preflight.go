@@ -161,8 +161,8 @@ func (e *Env) Preflight(o PreflightOpts) []Check {
 		}
 	}
 	if o.Share {
-		if v, err := e.LookPath("virtiofsd"); err != nil {
-			add("virtiofsd", "fail", "virtiofsd not found (shares.folder.enabled needs it)")
+		if v := e.findVirtiofsd(); v == "" {
+			add("virtiofsd", "warn", "virtiofsd not found (only needed when shares.folder.enabled)")
 		} else {
 			add("virtiofsd", "ok", "%s", v)
 		}
@@ -254,4 +254,20 @@ func fileSHA256(p string) (string, error) {
 		return "", err
 	}
 	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+// virtiofsdPaths: Debian installs virtiofsd under /usr/libexec (not in PATH); /usr/lib/qemu is the legacy location.
+var virtiofsdPaths = []string{"/usr/libexec/virtiofsd", "/usr/lib/qemu/virtiofsd"}
+
+// findVirtiofsd returns the virtiofsd command to run ("" = not installed): "virtiofsd" when PATH has it, else a known absolute path.
+func (e *Env) findVirtiofsd() string {
+	if _, err := e.LookPath("virtiofsd"); err == nil {
+		return "virtiofsd"
+	}
+	for _, p := range virtiofsdPaths {
+		if st, err := os.Stat(e.path(p)); err == nil && !st.IsDir() {
+			return p
+		}
+	}
+	return ""
 }
