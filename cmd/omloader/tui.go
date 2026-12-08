@@ -92,8 +92,12 @@ func runTUI(args []string, out, errw io.Writer) int {
 			return 0
 		case tui.ResBoot:
 			pof := applyBootFlags(strings.Fields(res.Boot.Flags))
-			if rc := tuiBoot(svc, res.Boot, out, errw); rc == 0 {
-				return 0
+			rc := tuiBoot(svc, res.Boot, out, errw)
+			if rc == 0 && !isKVMImage(svc, res.Boot.Image) {
+				return 0 // kexec / switch-root handoff: this process is done
+			}
+			if rc == 0 { // kvm-vm: the VM ran and was cleaned up (no kexec); poweroff/reboot actions already happened inside RunBoot
+				continue
 			} else if pof { // boot.extra_cmdline_flags poweroff_on_fail=1 (same as the shell path)
 				fmt.Fprintf(out, "OMLOADER_LOADER: 'omloader boot' returned rc=%d\r\nOMLOADER_LOADER_FAILED\r\n", rc)
 				// the TUI on another console (VGA vs serial) may be the one that boots and fails: mirror the marker to /dev/console
@@ -135,7 +139,14 @@ func tuiBoot(s *realSvc, req tui.BootRequest, out, errw io.Writer) int {
 		}
 		defer f.Close() // lock lives as long as this process (kexec/switch-root end it)
 	}
-	udev := func(q string) { exec := &boot.ExecRunner{}; exec.Run("udevadm", "control", q) }
+	kvmVM := isKVMImage(s, req.Image)
+	udev := func(q string) {
+		if kvmVM { // kvm-vm needs udev running: devd listens to USB events and QEMU needs stable device nodes
+			return
+		}
+		exec := &boot.ExecRunner{}
+		exec.Run("udevadm", "control", q)
+	}
 	udev("--stop-exec-queue")
 	args := s.bootArgs(req.Image, req.Snapshot, req.Ephemeral)
 	if req.Shell != "" {
@@ -146,6 +157,12 @@ func tuiBoot(s *realSvc, req tui.BootRequest, out, errw io.Writer) int {
 		udev("--start-exec-queue")
 	}
 	return rc
+}
+
+// isKVMImage reports whether image is a kvm-vm (it neither kexecs nor may stop the udev queue, and returns to the TUI).
+func isKVMImage(s *realSvc, image string) bool {
+	res, err := config.Load(s.cfgPath, filepath.Join(s.imageDir(image), "image.yaml"))
+	return err == nil && res.Image != nil && res.Image.Type == config.TypeKVMVM
 }
 
 // ---- tui.Service on top of the library ----

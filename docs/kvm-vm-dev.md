@@ -3,13 +3,13 @@
 分支 `feature/kvm-vm`(自 origin/main)。契约:`internal/kvm/contract.go` 与 `internal/kvm/devdcfg/`(L0 冻结,改动请找 L0)。
 
 ## 泳道与写入范围(互不重叠)
-状态:L0、L1、L3、L5 已完成并合入;**L2 为下一步**;L4、L6、L7 待做。
+状态:L0、L1、L2、L3、L5 已完成并合入;L4、L6、L7 待做。范围收敛:无 macOS/OpenCore;无 Mesa/GL(`local` = cage + pixman + SDL 软件渲染)。
 
 | 泳道 | 内容 | 独占文件 |
 |---|---|---|
 | L0 | 契约、子命令空壳、`runBoot` 分派 | `internal/kvm/{contract,boot}.go`、`devdcfg/` |
 | L1 | `kvm:` 配置类型/校验/schema/`import kvm-vm`、`ports.policy`、`hid.mode` | `internal/config/{kvm_types,validate,load}.go`、`configs/defaults.yaml`、`schema/*`、`internal/imgimport/*`、`cmd/omloader/import_kvm.go` |
-| L2 | 启动器、MakePlan、cmdline、QMP、state 侧车、`kvm doctor`、`boot --dry-run` | `internal/kvm/{preflight,plan,cmdline,qmp,launch,restore,share}.go`、`internal/boot`(仅 kvm-vm)、`internal/snapmgr/{store,state}.go` |
+| L2 | 启动器、MakePlan、cmdline、QMP、state 侧车、`kvm run/plan/doctor`、`boot --dry-run` | `internal/kvm/{preflight,plan,cmdline,qmp,launch,restore,share,env,power}.go`、`internal/boot`(仅 kvm-vm)、`internal/snapmgr/{store,state}.go` |
 | L3 | devd(sysfs/peer/uevent/QMP 占位/策略/HID/evdev) | `internal/kvm/devd/*`、`cmd/omloader/devd.go` |
 | L4 | TUI | `internal/tui/*`、`cmd/omloader/{tui,tui_oneshot}.go` |
 | L5 | 单个 add-on `kvm.sqfs` + attach/detach/status | `internal/kvm/addon.go`、`build/*`、`Makefile` |
@@ -35,3 +35,10 @@
 - 崩溃兜底:L2 在其清理路径(QEMU 退出/崩溃后,等价 ExecStopPost)调用 `omloader devd restore --run-dir <run>`(幂等,只按 `devd-restore.json` 记录行事:QMP 仍在则 object-del/device_del,再对无驱动的接口 `drivers_probe` 重新绑定)。
 - 状态文件 `<run>/devd-status.json`(schema `devd.Status`,TUI 用 `omloader devd status --json`)。
 - QEMU 的 QMP chardev 同时只服务一个客户端:devd 用短会话(每次 reconcile 拨号-批量-关闭),L2 的 QMP 使用也应短会话,或自行另开一个 monitor。
+
+## L2 启动器(实现说明)
+- 入口 `kvm.RunBoot` → `Env.Run`(`Env` 注入 Runner/进程启动器/QMP 拨号/时钟/信号,测试用假实现)。`Prepare` 无副作用地算出 plan、快照栈、argv、devd.json(`--dry-run` 打印它们)。
+- 运行顺序:preflight(缺 qemu 时自动 attach add-on 一次)→ `boot.BuildPlan`(kvm-vm 复用 lxd-vm 的快照树;不做 kexec,不做 vm_root_size 扩容)→ base 校验戳 `base.verified`(size+mtime 命中则不重算 sha256;`verify.base_checksum: skip` 关闭)→ 保存 tree、建 COW、种 `<node>.state/OVMF_VARS.fd`(祖先 → `firmware/OVMF_VARS.base.fd` → 发行版模板)→ governor(先写 `restore.json`)→ `boot.AssembleStack`(loop `--direct-io=on`,失败回退)→ virtiofsd(sandbox chroot,失败回退 none)→ QEMU(cage 包装)→ QMP 就绪(`qmp.sock` 给 devd,`qmp-ctl.sock` 给启动器长会话)→ **此时才**启动 `omloader devd run`→ 监控(QMP 事件、信号/电源键→`system_powerdown`,超时→`quit`→SIGKILL)。
+- 退出清理(逆序,必执行):devd 停止 + `devd restore --run-dir` → QEMU 兜底 kill → virtiofsd → dm/loop 拆除(busy 重试 5 次,失败仅告警)→ squashfs 卸载 → governor 还原 → 退出动作(`poweroff|reboot` 调 `systemctl`;`tui` 返回 0 回到菜单;崩溃走 `kvm.exit.on_crash`,rc=1)。
+- `omloader boot`/TUI 对 kvm-vm:不停 udev 队列;rc==0 后回到 TUI 而不是退出(`cmd/omloader/tui.go`)。
+- state 侧车钩子在 `snapmgr`:删除节点/revert/临时节点 GC 时随 `.cow` 删除;`Verify` 不把 `.state` 当孤儿;flatten 把终节点 NVRAM 写成新镜像 `firmware/OVMF_VARS.base.fd`。

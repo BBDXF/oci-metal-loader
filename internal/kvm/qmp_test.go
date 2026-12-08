@@ -53,3 +53,15 @@ func contains(s, sub string) bool {
 	}
 	return false
 }
+
+func TestIsPowerPress(t *testing.T) {
+	b := make([]byte, 24)
+	b[16], b[18], b[20] = 1, 116, 1
+	if !IsPowerPress(b) {
+		t.Fatal("press")
+	}
+	b[20] = 0
+	if IsPowerPress(b) || IsPowerPress(b[:10]) {
+		t.Fatal("release/short")
+	}
+}

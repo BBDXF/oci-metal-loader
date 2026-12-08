@@ -19,7 +19,11 @@ import (
 
 // RunBoot launches a kvm-vm image (called from cmd/omloader runBoot when the image type is kvm-vm) and returns the exit code.
 func RunBoot(a BootArgs, out, errw io.Writer) int {
-	return NewEnv(out, errw).Run(a)
+	e := NewEnv(out, errw)
+	if !a.DryRun {
+		defer e.WatchHost()()
+	}
+	return e.Run(a)
 }
 
 // Prepared is everything resolved before the first side effect (what --dry-run prints).
