@@ -53,6 +53,7 @@ type Strings struct {
 	TooSmall                                                                                                        string
 	MenuBootBB                                                                                                      string
 	AutoBootBanner, AutoBootCancelled                                                                               string
+	KVM                                                                                                             KVMStrings
 }
 
 // HelpPage is one section of the full-screen help.
@@ -177,6 +178,7 @@ func English() Strings {
 				"Confirm: Enter / y = yes, Esc / n = no (destructive actions say what is lost).  Menus: Up/Down, Enter or 1-9.",
 				"Forms: Tab / Down next field, Shift+Tab / Up previous, Enter on the last field submits, Esc cancels.",
 			}},
+			{englishKVM().HelpTitle, englishKVM().HelpLines},
 		},
 		Working: "working", HdrVersion: "omloader", HdrStore: "store", HdrFree: "free", HdrRAM: "RAM only (not persistent)", HdrImages: "images used", HdrNet: "net", HdrNoNet: "no address", HdrOffline: "[offline]",
 		OpLog: "log", OpRunning: "RUNNING", OpOK: "SUCCESS", OpFail: "FAILED", OpElapsed: "elapsed", OpDismiss: "Enter/Esc: dismiss", OpCancelled: "CANCELLED", OpCancelHint: "Ctrl+C: cancel", OpLogOff: "log hidden (l shows it)",
@@ -203,5 +205,6 @@ func English() Strings {
 		InfoTitle: "Selected", OpSuccessText: "Completed without errors.", RetWhat: "Retention prune removes snapshots beyond keep_last / keep_tagged; the live state is kept.",
 		ASCIINote: "ASCII",
 		TooSmall:  "Terminal too small (need 80x24)",
+		KVM:       englishKVM(),
 	}
 }

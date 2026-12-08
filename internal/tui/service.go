@@ -8,7 +8,7 @@ import (
 
 // ImageInfo is one row of the images list.
 type ImageInfo struct {
-	Name, Type string // type: lxd-vm | lxd-container | oci (experimental)
+	Name, Type string // type: lxd-vm | lxd-container | kvm-vm | oci (experimental)
 	Mode       string // dm-snapshot | overlayfs
 	Size       int64  // base image size (bytes)
 	BaseOK     string // "ok" | "MISMATCH" | "-" (no tree.json yet)
@@ -16,6 +16,8 @@ type ImageInfo struct {
 	Current    string // label of the snapshot the live state sits on ("" = base)
 	LastUsed   time.Time
 	Err        string // image.yaml / tree.json problem
+	Profile    string // kvm-vm only: linux|windows|bsd|...
+	Firmware   string // kvm-vm only: uefi|bios
 }
 
 // NodeInfo is one layer of the snapshot tree: a snapshot (Label set), the live state (Live) or an ephemeral boot.

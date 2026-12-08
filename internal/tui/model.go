@@ -17,6 +17,8 @@ const (
 	ScrNet
 	ScrSettings
 	ScrDetail
+	ScrKVM   // sub-screens (not tabs): opened with K
+	ScrPorts // VM ports, from the KVM screen with p
 )
 
 type dlgKind int
@@ -109,6 +111,13 @@ type Model struct {
 	nsc, ssc           int
 	started            bool
 
+	kvmImg     string
+	kvmSt      *KVMStatus
+	kvmPlan    *KVMPlanView
+	ports      *PortsView
+	psel, ptop int
+	learn      *learnState
+
 	auto    *AutoBoot // pending automatic boot (autoboot.go)
 	autoOn  bool
 	autoEnd time.Time
@@ -178,6 +187,7 @@ func (m *Model) startOp(title string, fn func(ctx context.Context, w io.Writer) 
 func (m *Model) Tick() {
 	m.refreshHeader(false)
 	m.autoTick()
+	m.learnTick()
 	o := m.op
 	if o == nil || o.handled {
 		return
