@@ -32,6 +32,8 @@ const usage = `usage:
   omloader payload [-o omloader-payload.cpio.gz] [--src build/payload/rootfs] [--format cpio.gz|cpio] [--add DIR] [--force]
             (omloader overlay for mini/Debian live: this binary + the --src tree + live-boot hook; docs/ventoy.md)
   omloader import lxd PATH --name N --out IMAGES_ROOT [--force] [--autologin] [--data SPEC]...
+  omloader import kvm-vm DISK --name N --out IMAGES_ROOT [--profile linux|windows|macos|bsd|legacy|custom] [--firmware auto|uefi|bios]
+            [--vars FILE] [--tpm DIR (unsupported yet)] [--opencore FILE] [--compress] [--force]   (whole-disk raw/qcow2/vmdk/vdi/vhd(x) -> kvm-vm image)
 ` + usageM4 + `  EXPERIMENTAL Docker/OCI images (on by default; switch off with experimental.oci_images: false, OML_EXPERIMENTAL=off or omloader.experimental=off):
     omloader import oci-dir|oci-archive|docker-archive PATH --name N --out IMAGES_ROOT ...   and  boot of type: oci images
 `
@@ -235,7 +237,8 @@ func runImport(args []string, out, errw io.Writer) int {
 	cfg := fs.String("c", "", "global omloader.yaml (experimental.oci_images)")
 	tmp := fs.String("tmp", "", "temp dir for archive extraction (default $TMPDIR)")
 	noProbe := fs.Bool("no-probe", false, "lxd-vm: skip kernel/initrd/root-partition detection (needs root)")
-	compress := fs.Bool("compress", false, "lxd-vm: store the disk as raw-squashfs (zstd; needs mksquashfs)")
+	compress := fs.Bool("compress", false, "lxd-vm/kvm-vm: store the disk as raw-squashfs (zstd; needs mksquashfs)")
+	kvmOpts := kvmImportFlags(fs)
 	pos, err := parse(fs, args)
 	if err != nil {
 		return 1
@@ -251,7 +254,7 @@ func runImport(args []string, out, errw io.Writer) int {
 		}
 	}
 	d, err := imgimport.Import(imgimport.Options{Kind: pos[0], Path: pos[1], Name: *name, Out: *dst, TmpDir: *tmp,
-		Runner: &boot.ExecRunner{}, Warn: errw, Force: *force, NoProbe: *noProbe, Compress: *compress, Autologin: *autologin, Data: data, ExperimentalOCI: *expOCI, OCIDisabled: ociOff})
+		Runner: &boot.ExecRunner{}, Warn: errw, Force: *force, NoProbe: *noProbe, Compress: *compress, Autologin: *autologin, Data: data, KVM: kvmOpts(), ExperimentalOCI: *expOCI, OCIDisabled: ociOff})
 	if err != nil {
 		fmt.Fprintln(errw, "error:", err)
 		return 1

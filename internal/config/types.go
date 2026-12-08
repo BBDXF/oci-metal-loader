@@ -29,6 +29,8 @@ type Config struct {
 	Guest GuestInit `yaml:"guest" json:"guest"`
 	// Clock: how the hardware clock (RTC) is interpreted by the loader and the guests.
 	Clock Clock `yaml:"clock" json:"clock"`
+	// KVM: host-level kvm-vm settings (boot.yaml `kvm:`).
+	KVM KVMHost `yaml:"kvm" json:"kvm"`
 }
 
 // GuestInit are the prefilled values of the first-boot init dialog (the image's own settings win when it has them).
@@ -241,6 +243,8 @@ type Image struct {
 	LXDTemplates []string `yaml:"lxd_templates" json:"lxd_templates"`
 	// VMRootSize overrides guest_defaults.vm_root_size for this image (lxd-vm only; "" = use the default).
 	VMRootSize string `yaml:"vm_root_size" json:"vm_root_size"`
+	// KVM is the kvm-vm block (type kvm-vm only; nil when absent).
+	KVM *KVMImage `yaml:"kvm" json:"kvm"`
 }
 type Kernel struct {
 	Path          string   `yaml:"path" json:"path"`

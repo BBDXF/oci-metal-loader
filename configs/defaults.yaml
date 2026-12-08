@@ -97,3 +97,29 @@ guest_defaults:
       password: Oci123
       sudo: true            # password sudo (sudoers.d drop-in "oci ALL=(ALL:ALL) ALL"), plus group sudo when it exists
       groups: [sudo]
+# kvm-vm host defaults (type kvm-vm images; add-on kvm.sqfs; docs/kvm-vm.md). image.yaml `kvm:` overrides field by field.
+kvm:
+  enabled: true
+  display:
+    mode: local             # local (cage + SDL/GTK window on the host console) | vfio (GPU passthrough: NOT implemented yet)
+    toolkit: sdl            # sdl | gtk
+  exit:
+    action: poweroff        # what to do after the VM stops: poweroff | reboot | tui
+    on_crash: tui           # QEMU died unexpectedly
+  ports:
+    policy: all             # all = forward every USB device except the boot disk/hubs/host-mounted storage (no port table) | table
+    tables: {}              # machine-id -> [{name, hostports: ["1-6.1","2-8.1"], guest_slot: 1, optout: false}]; a table for this machine implies "table"
+  resources:
+    vcpus: auto             # auto = host threads - reserve_threads
+    reserve_threads: auto   # auto = 1 host thread stays with the loader
+    memory: auto            # auto | size such as 8G
+    governor: performance   # restored on exit; keep = do not touch
+    hugepages: false        # NOT implemented yet (true is rejected)
+  debug_vnc:
+    enabled: false          # test/diagnostics VNC server
+    bind: loopback          # loopback | all
+    password: ""
+  hotkeys:
+    force_stop: ctrl+alt+shift+f12
+    release_input: lctrl+rctrl
+    power_button_action: acpi   # acpi | stop | ignore

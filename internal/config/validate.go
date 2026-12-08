@@ -90,6 +90,7 @@ func (r *Resolved) Validate() ErrorList {
 	}
 	enum("guest.init", c.Guest.Init, "confirm", "accept-defaults", "skip")
 	enum("clock.rtc", c.Clock.RTC, "utc", "localtime")
+	validateKVMHost(c.KVM, add, enum)
 	if tz := c.Guest.Timezone; tz != "" && (hasDotDot(tz) || strings.HasPrefix(tz, "/") || strings.ContainsAny(tz, " \t\n")) {
 		add("guest.timezone", "invalid timezone %q (want an IANA name such as Asia/Shanghai or UTC)", tz)
 	}
@@ -193,7 +194,7 @@ func (r *Resolved) Validate() ErrorList {
 	if img.Type == "vm" {
 		add("image.type", "\"vm\" is no longer valid: use \"lxd-vm\"")
 	} else {
-		enum("image.type", img.Type, "lxd-vm", "lxd-container", "oci")
+		enum("image.type", img.Type, "lxd-vm", "lxd-container", "oci", TypeKVMVM)
 	}
 	if img.Type == "oci" && !c.OCIEnabled() {
 		add("image.type", "%s", OCIDisabledMsg)
@@ -211,6 +212,17 @@ func (r *Resolved) Validate() ErrorList {
 		if img.Snapshots.Mode != "dm-snapshot" {
 			add("image.snapshots.mode", "type lxd-vm requires dm-snapshot, got %q", img.Snapshots.Mode)
 		}
+	case TypeKVMVM:
+		if img.Format != "raw" && img.Format != FormatRawSquashfs {
+			add("image.format", "type kvm-vm requires format raw or raw-squashfs, got %q", img.Format)
+		}
+		if img.Format == FormatRawSquashfs && img.RawSize <= 0 {
+			add("image.raw_size", "format raw-squashfs requires raw_size (bytes of the disk inside the squashfs)")
+		}
+		if img.Snapshots.Mode != "dm-snapshot" {
+			add("image.snapshots.mode", "type kvm-vm requires dm-snapshot, got %q", img.Snapshots.Mode)
+		}
+		validateKVMImage(img.KVMOrDefault(), add, enum)
 	case "lxd-container", "oci":
 		if img.Format != "squashfs" {
 			add("image.format", "type %s requires format squashfs, got %q", img.Type, img.Format)
@@ -218,6 +230,9 @@ func (r *Resolved) Validate() ErrorList {
 		if img.Snapshots.Mode != "overlayfs" {
 			add("image.snapshots.mode", "type %s requires overlayfs, got %q", img.Type, img.Snapshots.Mode)
 		}
+	}
+	if img.KVM != nil && img.Type != TypeKVMVM {
+		add("image.kvm", "the kvm: block is only valid for type kvm-vm (this image is %q)", img.Type)
 	}
 	validateRuntime("image.runtime", img.Runtime, add, enum)
 	if img.Base == "" {
