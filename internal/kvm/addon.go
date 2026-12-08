@@ -12,7 +12,7 @@ import (
 )
 
 // The KVM add-on is ONE read-only squashfs (omloader/addons/kvm.sqfs, built by `make kvm-addon`): the files of the packages
-// added on top of the Debian trixie live base (qemu, ovmf, swtpm, virtiofsd, cage, mesa, ...). `attach` loop-mounts it at
+// added on top of the Debian trixie live base (qemu, ovmf, swtpm, virtiofsd, cage + SDL; no Mesa/LLVM/GTK: cage uses the pixman renderer, QEMU `-display sdl,gl=off`). `attach` loop-mounts it at
 // AddonMount, overlays its usr/ onto /usr (base files stay on top; the merged /usr is read-only), copies its etc/ files that
 // the base lacks (cp -n semantics, remembered for detach), runs ldconfig and proves the result with `qemu-system-x86_64 --version`.
 // attach and detach are idempotent; a failed attach rolls everything back.
@@ -341,6 +341,11 @@ func (a *Addon) Attach(explicit string) error {
 		a.Run.Run("ldconfig")
 		return fmt.Errorf("add-on attached but `qemu-system-x86_64 --version` failed (rolled back): %w", err)
 	}
+	if dh, err := a.Run.Run("qemu-system-x86_64", "-display", "help"); err != nil || !hasWord(dh, "sdl") {
+		rollback()
+		a.Run.Run("ldconfig")
+		return fmt.Errorf("add-on attached but QEMU has no sdl display (ui-sdl/ui-opengl module or its libs missing; rolled back): %s", firstLine(dh))
+	}
 	if ld, err := a.Run.Run("ldd", "/usr/bin/qemu-system-x86_64"); err == nil && strings.Contains(ld, "not found") {
 		rollback()
 		a.Run.Run("ldconfig")
@@ -545,4 +550,13 @@ func FormatStatus(s StatusInfo) string {
 		fmt.Fprintf(&b, "problem:   %s\n", s.Problem)
 	}
 	return b.String()
+}
+
+func hasWord(s, w string) bool {
+	for _, ln := range strings.Split(s, "\n") {
+		if strings.TrimSpace(ln) == w {
+			return true
+		}
+	}
+	return false
 }

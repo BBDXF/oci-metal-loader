@@ -61,10 +61,16 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       grub-efi-amd64-bin grub-common xorriso mtools dosfstools cpio xz-utils \
  && rm -rf /var/lib/apt/lists/*
 
-# kvm - the live userspace + the KVM add-on packages (core + gui in one). build/mk-kvm-addon.sh diffs this image against
+# kvm - the live userspace + the KVM add-on packages (core + display in one). build/mk-kvm-addon.sh diffs this image against
 # `live` (dpkg state recorded in /var/lib/omloader-kvm/ before the install) and squashes the new files into kvm.sqfs.
-#   core: qemu-system-x86 (+ -data via Depends), ovmf, swtpm (TPM is post-MVP; ~1 MB), virtiofsd, qemu-system-modules-opengl
-#   gui : qemu-system-gui (SDL/GTK/audio modules), cage (wlroots kiosk compositor), mesa gallium(+llvm) DRI/EGL/GBM, libinput/seatd/xkb-data
+# NO Mesa/LLVM/z3 and NO GTK: the display path is cage (wlroots, pixman software renderer, DRM dumb buffers) + QEMU `-display sdl,gl=off`.
+#   core   : qemu-system-x86 (+ -common/-data/seabios/ipxe via Depends), ovmf, swtpm (tiny), virtiofsd
+#   display: cage, libwlroots-0.18, libinput/libseat/seatd/xkb-data, SDL2 + wayland client libs, libepoxy0, thin glvnd libs
+#   qemu-system-gui is NOT installed: it hard-depends on GTK3, vte, virglrenderer, pipewire, jack. Only ui-sdl.so is taken from its .deb,
+#   plus ui-opengl.so (ui-sdl's module dependency, from qemu-system-modules-opengl; needs only libepoxy0).
+#   libgbm1 / libegl1 / libsdl2-2.0-0 / libwlroots-0.18 / cage hard-depend on mesa-libgallium (-> libllvm19, libz3) or xwayland: they are
+#   installed with `dpkg --force-depends` (their files only; the mesa/llvm/xwayland packages are never installed). At runtime libgbm has no
+#   backend (wlroots falls back to dumb buffers with WLR_RENDERER=pixman), libEGL has no vendor (no GL), cage runs without Xwayland.
 # qemu-utils and usbutils are already in `live`.
 FROM live AS kvm
 ENV DEBIAN_FRONTEND=noninteractive
@@ -73,8 +79,17 @@ RUN apt-get update && apt-get install -y --no-install-recommends binutils && rm 
 RUN mkdir -p /var/lib/omloader-kvm && dpkg-query -W -f='${Package}\t${Version}\n' | sort > /var/lib/omloader-kvm/before.txt \
  && ls -A1 /etc/alternatives | sort > /var/lib/omloader-kvm/alternatives.before && touch /var/lib/omloader-kvm/marker && sleep 1
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      qemu-system-x86 qemu-system-gui qemu-system-modules-opengl ovmf swtpm virtiofsd \
-      cage seatd libseat1 libinput10 libinput-bin xkb-data \
-      libgl1-mesa-dri libegl-mesa0 libgbm1 libglx-mesa0 mesa-vulkan-drivers- \
- && rm -rf /var/lib/apt/lists/* /var/cache/apt/* /var/log/* /usr/share/man /usr/share/info /usr/share/lintian /usr/share/locale \
- && find /usr/share/doc -type f ! -name copyright -delete && find /usr/share/doc -type d -empty -delete
+      qemu-system-x86 ovmf swtpm virtiofsd \
+      seatd libseat1 libinput10 libinput-bin xkb-data libxkbcommon0 libudev1 \
+      libwayland-client0 libwayland-server0 libwayland-cursor0 libwayland-egl1 libdrm2 libpixman-1-0 libepoxy0 \
+      libglvnd0 libgles2 libvulkan1 libdisplay-info2 liblcms2-2 libliftoff0 \
+      libxcb1 libxcb-composite0 libxcb-dri3-0 libxcb-errors0 libxcb-ewmh2 libxcb-icccm4 libxcb-present0 libxcb-render-util0 libxcb-render0 \
+      libxcb-res0 libxcb-shm0 libxcb-xfixes0 libxcb-xinput0 libx11-6 \
+      libpulse0 libsamplerate0 libxext6 libxcursor1 libxi6 libxfixes3 libxrandr2 libxss1 libdecor-0-0 \
+ && cd /tmp && apt-get download libgbm1 libegl1 libsdl2-2.0-0 libwlroots-0.18 cage qemu-system-gui qemu-system-modules-opengl \
+ && dpkg --force-depends -i libgbm1_*.deb libegl1_*.deb libsdl2-2.0-0_*.deb libwlroots-0.18_*.deb cage_*.deb \
+ && mkdir x && for d in qemu-system-gui_*.deb qemu-system-modules-opengl_*.deb; do dpkg-deb -x $d x; done \
+ && cp x/usr/lib/x86_64-linux-gnu/qemu/ui-sdl.so x/usr/lib/x86_64-linux-gnu/qemu/ui-opengl.so /usr/lib/x86_64-linux-gnu/qemu/ \
+ && rm -rf /tmp/x /tmp/*.deb /var/lib/apt/lists/* /var/cache/apt/* /var/log/* /usr/share/man /usr/share/info /usr/share/lintian /usr/share/locale \
+ && find /usr/share/doc -type f ! -name copyright -delete && find /usr/share/doc -type d -empty -delete \
+ && ldconfig
