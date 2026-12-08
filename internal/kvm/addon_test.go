@@ -16,6 +16,7 @@ type fakeSys struct {
 	cmds       []string
 	glibc      string
 	qemuErr    bool
+	noSDL      bool
 	lddOut     string
 	umountFail bool
 }
@@ -47,6 +48,12 @@ func (f *fakeSys) Run(name string, args ...string) (string, error) {
 			}
 		}
 	case "qemu-system-x86_64":
+		if len(args) > 0 && args[0] == "-display" {
+			if f.noSDL {
+				return "Available display backend types:\nnone\ncurses\n", nil
+			}
+			return "Available display backend types:\nnone\nsdl\ncurses\n", nil
+		}
 		if f.qemuErr {
 			return "", fmt.Errorf("libfoo.so.1: cannot open shared object file")
 		}
@@ -174,6 +181,17 @@ func TestAttachVerifyFailureRollsBack(t *testing.T) {
 	f.lddOut = "\tlibfoo.so.1 => not found\n"
 	if err := a.Attach(""); err == nil || !strings.Contains(err.Error(), "libfoo") {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestAttachNoSDLRollsBack(t *testing.T) {
+	a, f, _ := newFake(t, "2.38")
+	f.noSDL = true
+	if err := a.Attach(""); err == nil || !strings.Contains(err.Error(), "sdl") {
+		t.Fatalf("err = %v", err)
+	}
+	if len(f.mi) != 0 {
+		t.Fatalf("mounts left: %v", f.mi)
 	}
 }
 

@@ -25,9 +25,10 @@ OUT=$ROOT/out/omloader-kvm-$VER.sqfs
 rm -f "$OUT.tmp"
 mksquashfs - "$OUT.tmp" -tar -noappend -comp zstd -Xcompression-level 19 -b 256K -quiet -no-progress < "$W/kvm-addon.tar"
 mv "$OUT.tmp" "$OUT"
-{ cat "$W/kvm-addon.release"; echo "SQUASHFS_BYTES=$(stat -c %s "$OUT")"; echo "SQUASHFS_SHA256=$(sha256sum "$OUT" | cut -d' ' -f1)"; echo "--- packages (name version installed-KiB, by size)"; cat "$W/kvm-addon.packages"; } > "$OUT.manifest"
+{ cat "$W/kvm-addon.release"; echo "SQUASHFS_BYTES=$(stat -c %s "$OUT")"; echo "SQUASHFS_SHA256=$(sha256sum "$OUT" | cut -d' ' -f1)"; echo "--- excluded packages/files (not shipped; see EXCL_PKGS/EXCL_RE in build/kvm-addon-inner.sh)"; awk '{print "dropped: "$0}' "$W/kvm-addon.dropped"; echo "--- extracted from debs, not installed (file, source)"; cat "$W/kvm-addon.extracted"; echo "--- packages (name version installed-KiB, by size)"; cat "$W/kvm-addon.packages"; } > "$OUT.manifest"
 cp "$OUT" "$ROOT/out/kvm.sqfs"; cp "$OUT.manifest" "$ROOT/out/kvm.sqfs.manifest"
 (cd "$ROOT/out" && sha256sum "omloader-kvm-$VER.sqfs" > "omloader-kvm-$VER.sqfs.sha256")
 ls -l "$OUT" "$OUT.manifest"
 echo "OMLOADER_KVM_ADDON_SECONDS=$(( $(date +%s) - T0 )) BYTES=$(stat -c %s "$OUT") PACKAGES=$(wc -l < "$W/kvm-addon.packages") VERSION=$VER"
-echo "top 10 packages by installed size:"; head -10 "$W/kvm-addon.packages" | awk -F'\t' '{printf "  %8d KiB  %s %s\n",$3,$1,$2}'
+echo "top 10 packages by installed size:"; awk -F'\t' 'NR<=10{printf "  %8d KiB  %s %s\n",$3,$1,$2}' "$W/kvm-addon.packages"
+echo "top 15 files:"; tar -tvf "$W/kvm-addon.tar" | sort -k3,3nr | awk 'NR<=15{printf "  %9d  %s\n",$3,$6}'
