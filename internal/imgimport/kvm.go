@@ -25,11 +25,10 @@ const (
 
 // KVMOptions are the kvm-vm specific import options (embedded in Options as Options.KVM).
 type KVMOptions struct {
-	Profile  string // linux (default) | windows | macos | bsd | legacy | custom — never probed
+	Profile  string // linux (default) | windows | bsd | legacy | custom — never probed
 	Firmware string // auto (default: probe the partition table) | uefi | bios
 	Vars     string // optional UEFI variable store (4M OVMF VARS) -> firmware/OVMF_VARS.base.fd
 	TPMDir   string // accepted, but TPM is not supported in this release: ignored with a warning
-	OpenCore string // optional OpenCore boot disk (raw) -> opencore.img + extra_disks entry
 }
 
 // vmdiskMagics are the headers of the non-raw disk formats qemu-img converts; anything else is taken as raw.
@@ -169,7 +168,7 @@ func importKVM(o Options, tmp string) (map[string]any, error) {
 			return nil, fmt.Errorf("no disk image (disk.qcow2, base.raw, disk.raw, disk.img) in %s", o.Path)
 		}
 	}
-	for _, x := range []struct{ flag, p string }{{"--vars", k.Vars}, {"--opencore", k.OpenCore}} {
+	for _, x := range []struct{ flag, p string }{{"--vars", k.Vars}} {
 		if x.p == "" {
 			continue
 		}
@@ -228,12 +227,6 @@ func importKVM(o Options, tmp string) (map[string]any, error) {
 				return nil, err
 			}
 		}
-	}
-	if k.OpenCore != "" {
-		if err := copyFile(k.OpenCore, filepath.Join(tmp, "opencore.img")); err != nil {
-			return nil, err
-		}
-		kvm["extra_disks"] = []map[string]any{{"file": "opencore.img", "bus": "sata", "readonly": true, "boot_index": 0}}
 	}
 	if fw != FirmwareUEFI && k.Profile == config.KVMProfileWindows {
 		fmt.Fprintln(o.Warn, "note: Windows guests normally boot with firmware uefi")

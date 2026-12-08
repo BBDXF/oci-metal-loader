@@ -65,12 +65,10 @@ func TestImportKVMRaw(t *testing.T) {
 	disk := mkDisk(t, "gpt-esp")
 	vars := filepath.Join(t.TempDir(), "VARS.fd")
 	os.WriteFile(vars, make([]byte, 540672), 0o644)
-	oc := filepath.Join(t.TempDir(), "oc.img")
-	os.WriteFile(oc, []byte("OC"), 0o644)
 	var warn strings.Builder
 	r := &boot.DryRunner{}
 	d, err := Import(Options{Kind: KindKVMVM, Path: disk, Name: "k1", Out: out, Runner: r, Warn: &warn,
-		KVM: KVMOptions{Profile: "windows", Firmware: "auto", Vars: vars, TPMDir: "/tpm", OpenCore: oc}})
+		KVM: KVMOptions{Profile: "windows", Firmware: "auto", Vars: vars, TPMDir: "/tpm"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +78,7 @@ func TestImportKVMRaw(t *testing.T) {
 	if !strings.Contains(warn.String(), "firmware: uefi") || !strings.Contains(warn.String(), "TPM is not supported") {
 		t.Errorf("warnings: %s", warn.String())
 	}
-	for _, f := range []string{"base.raw", "firmware/OVMF_VARS.base.fd", "opencore.img", "image.yaml"} {
+	for _, f := range []string{"base.raw", "firmware/OVMF_VARS.base.fd", "image.yaml"} {
 		if _, err := os.Stat(filepath.Join(d, f)); err != nil {
 			t.Error(err)
 		}
@@ -95,7 +93,7 @@ func TestImportKVMRaw(t *testing.T) {
 	}
 	k := res.Image.KVM
 	if res.Image.Type != "kvm-vm" || res.Image.SHA256 == "" || k.Profile != "windows" || k.Firmware != "uefi" ||
-		len(k.ExtraDisks) != 1 || k.ExtraDisks[0].File != "opencore.img" || !k.ExtraDisks[0].Readonly || *k.ExtraDisks[0].BootIndex != 0 {
+		len(k.ExtraDisks) != 0 {
 		t.Fatalf("%+v %+v", res.Image, k)
 	}
 	if _, err := Import(Options{Kind: KindKVMVM, Path: disk, Name: "k1", Out: out, Runner: r}); err == nil {

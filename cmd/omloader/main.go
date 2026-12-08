@@ -32,8 +32,8 @@ const usage = `usage:
   omloader payload [-o omloader-payload.cpio.gz] [--src build/payload/rootfs] [--format cpio.gz|cpio] [--add DIR] [--force]
             (omloader overlay for mini/Debian live: this binary + the --src tree + live-boot hook; docs/ventoy.md)
   omloader import lxd PATH --name N --out IMAGES_ROOT [--force] [--autologin] [--data SPEC]...
-  omloader import kvm-vm DISK --name N --out IMAGES_ROOT [--profile linux|windows|macos|bsd|legacy|custom] [--firmware auto|uefi|bios]
-            [--vars FILE] [--tpm DIR (unsupported yet)] [--opencore FILE] [--compress] [--force]   (whole-disk raw/qcow2/vmdk/vdi/vhd(x) -> kvm-vm image)
+  omloader import kvm-vm DISK --name N --out IMAGES_ROOT [--profile linux|windows|bsd|legacy|custom] [--firmware auto|uefi|bios]
+            [--vars FILE] [--tpm DIR (unsupported yet)] [--compress] [--force]   (whole-disk raw/qcow2/vmdk/vdi/vhd(x) -> kvm-vm image)
 ` + usageM4 + `  EXPERIMENTAL Docker/OCI images (on by default; switch off with experimental.oci_images: false, OML_EXPERIMENTAL=off or omloader.experimental=off):
     omloader import oci-dir|oci-archive|docker-archive PATH --name N --out IMAGES_ROOT ...   and  boot of type: oci images
 `

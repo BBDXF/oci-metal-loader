@@ -35,15 +35,6 @@
     "nic_model": "virtio-net",
     "vga": "virtio"
   },
-  "macos": {
-    "firmware": "uefi",
-    "machine": "q35",
-    "cpu_model": "Haswell-noTSX",
-    "hyperv": "off",
-    "disk_bus": "sata",
-    "nic_model": "vmxnet3",
-    "vga": "vmware"
-  },
   "windows": {
     "firmware": "uefi",
     "machine": "q35",

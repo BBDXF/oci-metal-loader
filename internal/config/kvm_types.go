@@ -20,7 +20,6 @@ const (
 
 	KVMProfileLinux   = "linux"
 	KVMProfileWindows = "windows"
-	KVMProfileMacOS   = "macos"
 	KVMProfileBSD     = "bsd"
 	KVMProfileLegacy  = "legacy"
 	KVMProfileCustom  = "custom"
@@ -28,10 +27,10 @@ const (
 
 // KVMProfiles / KVMBuses / KVMNICModels / KVMVGAs list the accepted enum values.
 var (
-	KVMProfiles  = []string{KVMProfileLinux, KVMProfileWindows, KVMProfileMacOS, KVMProfileBSD, KVMProfileLegacy, KVMProfileCustom}
+	KVMProfiles  = []string{KVMProfileLinux, KVMProfileWindows, KVMProfileBSD, KVMProfileLegacy, KVMProfileCustom}
 	KVMBuses     = []string{"virtio", "virtio-scsi", "nvme", "sata", "ide"}
-	KVMNICModels = []string{"virtio-net", "e1000e", "e1000", "e1000-82545em", "vmxnet3", "rtl8139"}
-	KVMVGAs      = []string{"virtio", "std", "qxl", "vmware"}
+	KVMNICModels = []string{"virtio-net", "e1000e", "e1000", "e1000-82545em", "rtl8139"}
+	KVMVGAs      = []string{"virtio", "std", "qxl"}
 )
 
 // AutoInt is an integer that may be written "auto" (or left out): the zero value means auto.
@@ -64,7 +63,7 @@ func (a AutoInt) MarshalYAML() (any, error) {
 
 // KVMImage is the image.yaml `kvm:` block.
 type KVMImage struct {
-	Profile    string `yaml:"profile" json:"profile"`         // linux|windows|macos|bsd|legacy|custom (default linux)
+	Profile    string `yaml:"profile" json:"profile"`         // linux|windows|bsd|legacy|custom (default linux)
 	Firmware   string `yaml:"firmware" json:"firmware"`       // uefi|bios (default: profile preset)
 	SecureBoot bool   `yaml:"secure_boot" json:"secure_boot"` // uefi only
 	TPM        string `yaml:"tpm" json:"tpm"`                 // none|tpm2|tpm1.2 — MVP: only none/"" accepted
@@ -88,7 +87,7 @@ type KVMImage struct {
 }
 
 type KVMCPU struct {
-	Model   string   `yaml:"model" json:"model"`     // host|Haswell|... (default: profile preset)
+	Model   string   `yaml:"model" json:"model"`     // host|qemu64|... (default: profile preset)
 	Sockets AutoInt  `yaml:"sockets" json:"sockets"` // 0/auto
 	Cores   AutoInt  `yaml:"cores" json:"cores"`
 	Threads AutoInt  `yaml:"threads" json:"threads"`
@@ -282,9 +281,6 @@ func KVMPresetFor(profile string) (KVMPreset, bool) {
 		return base, true
 	case KVMProfileWindows:
 		base.HyperV, base.VGA = "on", "std"
-		return base, true
-	case KVMProfileMacOS:
-		base.CPUModel, base.DiskBus, base.NICModel, base.VGA = "Haswell-noTSX", "sata", "vmxnet3", "vmware"
 		return base, true
 	case KVMProfileBSD:
 		base.VGA = "std"
