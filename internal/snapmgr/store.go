@@ -158,6 +158,9 @@ func (s *Store) CreateLayer(n string) error {
 func (s *Store) RemoveLayer(n string) error {
 	switch s.Mode {
 	case ModeDM:
+		if err := RemoveState(s.Root, s.Image, n); err != nil { // kvm-vm sidecar (no-op for other images)
+			return err
+		}
 		return removeIfExists(s.cowPath(n))
 	case ModeOverlay:
 		return os.RemoveAll(filepath.Join(s.dir(), n))
@@ -264,6 +267,9 @@ func (s *Store) removeNodesHead(ids []string, setHead bool, head string) error {
 func (s *Store) removeLayerID(id string) error {
 	switch s.Mode {
 	case ModeDM:
+		if err := RemoveState(s.Root, s.Image, id); err != nil {
+			return err
+		}
 		return removeIfExists(filepath.Join(s.dir(), id+".cow"))
 	case ModeOverlay:
 		return os.RemoveAll(filepath.Join(s.dir(), id))

@@ -102,6 +102,7 @@ func (s *Store) Verify(o VerifyOptions) []Problem {
 		case ModeDM:
 			f := s.cowPath(n)
 			known[filepath.Base(f)] = true
+			known[n+StateExt] = true // kvm-vm state sidecar (may be absent: seeded at first boot)
 			st, err := os.Stat(f)
 			if err != nil {
 				add(n, "missing COW file %s", f)
