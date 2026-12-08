@@ -15,7 +15,7 @@
     "hyperv": "off",
     "disk_bus": "virtio",
     "nic_model": "virtio-net",
-    "vga": "virtio"
+    "vga": "std"
   },
   "legacy": {
     "firmware": "bios",
@@ -33,7 +33,7 @@
     "hyperv": "off",
     "disk_bus": "virtio",
     "nic_model": "virtio-net",
-    "vga": "virtio"
+    "vga": "std"
   },
   "windows": {
     "firmware": "uefi",

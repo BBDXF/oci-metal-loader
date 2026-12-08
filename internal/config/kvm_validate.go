@@ -42,7 +42,7 @@ func validateKVMHost(k KVMHost, add addFn, enum enumFn) {
 	if k.Display.Mode == "vfio" {
 		notImpl(add, "kvm.display.mode", "display mode \"vfio\" (GPU passthrough)")
 	}
-	enum("kvm.display.toolkit", k.Display.Toolkit, "sdl", "gtk")
+	enum("kvm.display.toolkit", k.Display.Toolkit, "sdl")
 	enum("kvm.exit.action", k.Exit.Action, "poweroff", "reboot", "tui")
 	enum("kvm.exit.on_crash", k.Exit.OnCrash, "poweroff", "reboot", "tui")
 	enum("kvm.ports.policy", k.Ports.Policy, "all", "table")
@@ -198,9 +198,8 @@ func validateKVMImage(k KVMImage, add addFn, enum enumFn) {
 	if k.Display.Mode == "vfio" {
 		notImpl(add, p+".display.mode", "display mode \"vfio\" (GPU passthrough)")
 	}
-	enum(p+".display.local.toolkit", k.Display.Local.Toolkit, "", "sdl", "gtk")
+	enum(p+".display.local.toolkit", k.Display.Local.Toolkit, "", "sdl")
 	enum(p+".display.local.vga", r.Display.Local.VGA, KVMVGAs...)
-	enum(p+".display.local.gl", r.Display.Local.GL, "auto", "on", "off")
 	if !kvmResRe.MatchString(r.Display.Local.Resolution) {
 		add(p+".display.local.resolution", "invalid %q (want native or WxH)", r.Display.Local.Resolution)
 	}

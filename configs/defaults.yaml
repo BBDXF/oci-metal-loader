@@ -102,7 +102,7 @@ kvm:
   enabled: true
   display:
     mode: local             # local (cage + SDL/GTK window on the host console) | vfio (GPU passthrough: NOT implemented yet)
-    toolkit: sdl            # sdl | gtk
+    toolkit: sdl            # sdl (software rendering; no GL/Mesa)
   exit:
     action: poweroff        # what to do after the VM stops: poweroff | reboot | tui
     on_crash: tui           # QEMU died unexpectedly

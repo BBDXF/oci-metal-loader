@@ -136,9 +136,8 @@ type KVMDisplay struct {
 }
 
 type KVMDisplayLoc struct {
-	Toolkit    string `yaml:"toolkit" json:"toolkit"`       // sdl|gtk ("" = host default)
+	Toolkit    string `yaml:"toolkit" json:"toolkit"`       // sdl (only; software rendering, no OpenGL/Mesa)
 	VGA        string `yaml:"vga" json:"vga"`               // default: profile preset
-	GL         string `yaml:"gl" json:"gl"`                 // auto|on|off
 	Resolution string `yaml:"resolution" json:"resolution"` // native|WxH
 	Monitors   int    `yaml:"monitors" json:"monitors"`     // MVP: 1
 }
@@ -225,7 +224,7 @@ type KVMHost struct {
 
 type KVMHostDisp struct {
 	Mode    string `yaml:"mode" json:"mode"`       // local|vfio (vfio rejected in the MVP)
-	Toolkit string `yaml:"toolkit" json:"toolkit"` // sdl|gtk
+	Toolkit string `yaml:"toolkit" json:"toolkit"` // sdl (only)
 }
 
 type KVMHostExit struct {
@@ -275,7 +274,7 @@ type KVMPreset struct {
 
 // KVMPresetFor returns the preset of a profile ("" = linux); ok is false for an unknown profile.
 func KVMPresetFor(profile string) (KVMPreset, bool) {
-	base := KVMPreset{Firmware: "uefi", Machine: "q35", CPUModel: "host", HyperV: "off", DiskBus: "virtio", NICModel: "virtio-net", VGA: "virtio"}
+	base := KVMPreset{Firmware: "uefi", Machine: "q35", CPUModel: "host", HyperV: "off", DiskBus: "virtio", NICModel: "virtio-net", VGA: "std"}
 	switch profile {
 	case "", KVMProfileLinux, KVMProfileCustom:
 		return base, true
@@ -323,7 +322,6 @@ func (k KVMImage) Resolved() KVMImage {
 	def(&k.Net.Mode, "user")
 	def(&k.Net.Model, p.NICModel)
 	def(&k.Display.Local.VGA, p.VGA)
-	def(&k.Display.Local.GL, "auto")
 	def(&k.Display.Local.Resolution, "native")
 	if k.Display.Local.Monitors == 0 {
 		k.Display.Local.Monitors = 1

@@ -20,7 +20,7 @@ kvm:
   net: {mode: user, model: e1000e, mac: "52:54:00:12:34:56", hostfwd: ["tcp::2222-:22"]}
   display:
     mode: local
-    local: {toolkit: gtk, vga: std, gl: "off", resolution: 1920x1080, monitors: 1}
+    local: {toolkit: sdl, vga: std, resolution: 1920x1080, monitors: 1}
     debug_vnc: {enabled: true, bind: loopback, password: secret}
   devices:
     usb:
