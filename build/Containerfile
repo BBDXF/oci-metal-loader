@@ -60,3 +60,21 @@ FROM live AS builder
 RUN apt-get update && apt-get install -y --no-install-recommends \
       grub-efi-amd64-bin grub-common xorriso mtools dosfstools cpio xz-utils \
  && rm -rf /var/lib/apt/lists/*
+
+# kvm - the live userspace + the KVM add-on packages (core + gui in one). build/mk-kvm-addon.sh diffs this image against
+# `live` (dpkg state recorded in /var/lib/omloader-kvm/ before the install) and squashes the new files into kvm.sqfs.
+#   core: qemu-system-x86 (+ -data via Depends), ovmf, swtpm (TPM is post-MVP; ~1 MB), virtiofsd, qemu-system-modules-opengl
+#   gui : qemu-system-gui (SDL/GTK/audio modules), cage (wlroots kiosk compositor), mesa gallium(+llvm) DRI/EGL/GBM, libinput/seatd/xkb-data
+# qemu-utils and usbutils are already in `live`.
+FROM live AS kvm
+ENV DEBIAN_FRONTEND=noninteractive
+# binutils (objdump) is build tooling for kvm-addon-inner.sh: installed BEFORE the dpkg snapshot so it is not part of the add-on
+RUN apt-get update && apt-get install -y --no-install-recommends binutils && rm -rf /var/lib/apt/lists/*
+RUN mkdir -p /var/lib/omloader-kvm && dpkg-query -W -f='${Package}\t${Version}\n' | sort > /var/lib/omloader-kvm/before.txt \
+ && ls -A1 /etc/alternatives | sort > /var/lib/omloader-kvm/alternatives.before && touch /var/lib/omloader-kvm/marker && sleep 1
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      qemu-system-x86 qemu-system-gui qemu-system-modules-opengl ovmf swtpm virtiofsd \
+      cage seatd libseat1 libinput10 libinput-bin xkb-data \
+      libgl1-mesa-dri libegl-mesa0 libgbm1 libglx-mesa0 mesa-vulkan-drivers- \
+ && rm -rf /var/lib/apt/lists/* /var/cache/apt/* /var/log/* /usr/share/man /usr/share/info /usr/share/lintian /usr/share/locale \
+ && find /usr/share/doc -type f ! -name copyright -delete && find /usr/share/doc -type d -empty -delete

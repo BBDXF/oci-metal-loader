@@ -12,7 +12,7 @@ RSH  = $(if $(OML_REMOTE_PASS),sshpass -e )ssh -o StrictHostKeyChecking=no
 CONTAINER_ENGINE ?= $(shell command -v podman >/dev/null 2>&1 && echo podman || echo docker)
 export CONTAINER_ENGINE
 
-.PHONY: update-base screenshots bin payload payload-extra bundle test vet fmt version iso iso-local e2e-live-local sync iso-remote fixture disk e2e e2e-oci e2e-snap e2e-live e2e-ui e2e-pull e2e-ventoy e2e-ntfs e2e-storefile-guests e2e-hostdisks e2e-isoscan e2e-store e2e-tui e2e-real e2e-autoboot e2e-init e2e-vmroot e2e-quick e2e-full help licenses clean clean-remote check-remote
+.PHONY: update-base screenshots bin payload payload-extra bundle test vet fmt version iso iso-local e2e-live-local sync iso-remote kvm-addon kvm-addon-remote fixture disk e2e e2e-oci e2e-snap e2e-live e2e-ui e2e-pull e2e-ventoy e2e-ntfs e2e-storefile-guests e2e-hostdisks e2e-isoscan e2e-store e2e-tui e2e-real e2e-autoboot e2e-init e2e-vmroot e2e-quick e2e-full help licenses clean clean-remote check-remote
 
 version:
 	@echo $(VERSION)
@@ -48,6 +48,11 @@ iso-local:
 bundle:
 	build/mk-bundle.sh
 
+# ONE KVM add-on (core+gui) squashfs: out/omloader-kvm-<version>.sqfs (+ .manifest, out/kvm.sqfs). Needs podman|docker + mksquashfs + network (slow first run).
+# Place at <data>/omloader/addons/kvm.sqfs; `omloader kvm addon attach` mounts it (docs/kvm-vm-dev.md).
+kvm-addon:
+	build/mk-kvm-addon.sh
+
 # boots out/omloader.iso under QEMU/KVM (needs qemu-system-x86, ovmf, /dev/kvm) and waits for the shell-ready marker
 e2e-live-local:
 	test/smoke-local.sh
@@ -67,6 +72,8 @@ sync: bin check-remote
 
 iso-remote: sync
 	$(SSH) 'cd ~/$(OML_RDIR) && KERNEL_SUITE=$(KERNEL_SUITE) build/build-iso.sh'
+kvm-addon-remote: sync
+	$(SSH) 'cd ~/$(OML_RDIR) && KERNEL_SUITE=$(KERNEL_SUITE) build/mk-kvm-addon.sh'
 fixture: sync
 	$(SSH) 'cd ~/$(OML_RDIR) && test/make-fixture.sh'
 disk: sync
