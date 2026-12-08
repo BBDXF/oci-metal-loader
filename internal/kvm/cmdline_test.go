@@ -82,10 +82,10 @@ func TestCmdlineGolden(t *testing.T) {
 		},
 		"linux-nvme-share-vnc-secureboot": func() QemuSpec {
 			s := baseSpec(config.KVMImage{SecureBoot: true, Disk: config.KVMDisk{Bus: "nvme", Cache: "writeback"},
-				Display: config.KVMDisplay{DebugVNC: config.KVMDebugVNCCfg{Enabled: &yes}, Local: config.KVMDisplayLoc{VGA: "virtio", Resolution: "1920x1080"}},
-				Shares:  config.KVMShares{Folder: config.KVMShareFolder{Enabled: true}},
+				Display:    config.KVMDisplay{DebugVNC: config.KVMDebugVNCCfg{Enabled: &yes}, Local: config.KVMDisplayLoc{VGA: "virtio", Resolution: "1920x1080"}},
+				Shares:     config.KVMShares{Folder: config.KVMShareFolder{Enabled: true}},
 				ExtraDisks: []config.KVMExtraDisk{{File: "data.img", Bus: "virtio-scsi", Writable: true}, {File: "tools.iso", Media: "cdrom", Bus: "virtio-scsi"}},
-				QemuArgs: []string{"-d", "guest_errors"}})
+				QemuArgs:   []string{"-d", "guest_errors"}})
 			s.ShareSock, s.VNCEnabled, s.VNCSecretFile = "/run/omloader/kvm/vm1/virtiofsd.sock", true, "/run/omloader/kvm/vm1/vnc.pw"
 			s.AIO = "io_uring"
 			return s

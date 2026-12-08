@@ -1,0 +1,173 @@
+package kvm
+
+import (
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"time"
+
+	"omloader/internal/boot"
+)
+
+// ---- injectable environment of the launcher ----
+
+// Clock abstracts time so orchestration tests run instantly.
+type Clock interface {
+	After(d time.Duration) <-chan time.Time
+}
+
+type realClock struct{}
+
+func (realClock) After(d time.Duration) <-chan time.Time { return time.After(d) }
+
+// ProcSpec describes a long-running child (qemu/cage, virtiofsd, devd).
+type ProcSpec struct {
+	Name    string
+	Argv    []string
+	Env     []string
+	LogFile string // stdout+stderr (unless Inherit)
+	Inherit bool   // stdin/stdout/stderr are the launcher's (cage needs the console; debug serial)
+}
+
+// Proc is a started child.
+type Proc interface {
+	Pid() int
+	Done() <-chan error // receives the Wait result once, then closes
+	Signal(sig syscall.Signal) error
+}
+
+// Starter starts children.
+type Starter interface {
+	Start(ProcSpec) (Proc, error)
+}
+
+type osProc struct {
+	cmd  *exec.Cmd
+	done chan error
+	log  *os.File
+}
+
+func (p *osProc) Pid() int                        { return p.cmd.Process.Pid }
+func (p *osProc) Done() <-chan error              { return p.done }
+func (p *osProc) Signal(sig syscall.Signal) error { return p.cmd.Process.Signal(sig) }
+
+// OSStarter runs real processes in their own process group (a console ^C must not hit them behind our back).
+type OSStarter struct{}
+
+func (OSStarter) Start(s ProcSpec) (Proc, error) {
+	cmd := exec.Command(s.Argv[0], s.Argv[1:]...)
+	cmd.Env = append(os.Environ(), s.Env...)
+	p := &osProc{cmd: cmd, done: make(chan error, 1)}
+	if s.Inherit {
+		cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+	} else if s.LogFile != "" {
+		f, err := os.OpenFile(s.LogFile, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+		if err != nil {
+			return nil, err
+		}
+		p.log = f
+		cmd.Stdout, cmd.Stderr = f, f
+	}
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if err := cmd.Start(); err != nil {
+		if p.log != nil {
+			p.log.Close()
+		}
+		return nil, err
+	}
+	go func() {
+		err := cmd.Wait()
+		if p.log != nil {
+			p.log.Close()
+		}
+		p.done <- err
+		close(p.done)
+	}()
+	return p, nil
+}
+
+// Env bundles everything RunBoot touches outside pure computation. NewEnv gives the real one; tests replace fields.
+type Env struct {
+	R        boot.Runner // short commands (losetup, dmsetup, mount, omloader devd restore, systemctl, ...)
+	Procs    Starter
+	QMP      QMPDialer
+	Clock    Clock
+	Sig      <-chan os.Signal // SIGINT/SIGTERM of the launcher
+	PowerBtn <-chan struct{}  // host power button presses (nil = none)
+
+	Root     string // prefix of /proc /sys /dev probes ("" = "/")
+	RunRoot  string // default RunRoot
+	LookPath func(string) (string, error)
+	// AttachAddon mounts the add-on (nil = cannot); called at most once when qemu is missing.
+	AttachAddon func() error
+	SelfBin     string // omloader binary (for `devd run|restore`)
+	Rand        func() string
+	Out, Err    io.Writer
+}
+
+// NewEnv returns the real environment.
+func NewEnv(out, errw io.Writer) *Env {
+	self, _ := os.Executable()
+	e := &Env{R: &boot.ExecRunner{}, Procs: OSStarter{}, QMP: DialQMP, Clock: realClock{}, RunRoot: RunRoot,
+		LookPath: exec.LookPath, SelfBin: self, Out: out, Err: errw, Rand: randHex}
+	e.AttachAddon = func() error { return NewAddon(e.R, out).Attach("") }
+	return e
+}
+
+func (e *Env) path(p string) string {
+	if e.Root == "" || e.Root == "/" {
+		return p
+	}
+	return filepath.Join(e.Root, p)
+}
+
+func randHex() string {
+	b := make([]byte, 6)
+	if f, err := os.Open("/dev/urandom"); err == nil {
+		f.Read(b)
+		f.Close()
+	}
+	return fmt.Sprintf("%x", b)
+}
+
+func (e *Env) printf(f string, a ...any) {
+	if e.Out != nil {
+		fmt.Fprintf(e.Out, f, a...)
+	}
+}
+
+func (e *Env) warnf(f string, a ...any) {
+	if e.Err != nil {
+		fmt.Fprintf(e.Err, "warning: "+f+"\n", a...)
+	}
+}
+
+// devOf returns the block device name (basename of /proc/mounts source) of the mount holding path ("" = unknown).
+func (e *Env) devOf(path string) string {
+	b, err := os.ReadFile(e.path("/proc/mounts"))
+	if err != nil {
+		return ""
+	}
+	best, src := -1, ""
+	for _, l := range strings.Split(string(b), "\n") {
+		f := strings.Fields(l)
+		if len(f) < 2 || !strings.HasPrefix(f[0], "/dev/") {
+			continue
+		}
+		m := f[1]
+		if (path == m || strings.HasPrefix(path, strings.TrimSuffix(m, "/")+"/") || m == "/") && len(m) > best {
+			best, src = len(m), f[0]
+		}
+	}
+	if src == "" {
+		return ""
+	}
+	if r, err := filepath.EvalSymlinks(src); err == nil {
+		src = r
+	}
+	return filepath.Base(src)
+}

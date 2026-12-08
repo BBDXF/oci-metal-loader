@@ -47,6 +47,8 @@ qemu-system-x86_64
 -chardev socket,id=vfs0,path=/run/omloader/kvm/vm1/virtiofsd.sock
 -device vhost-user-fs-pci,chardev=vfs0,tag=hostshare
 -qmp unix:/run/omloader/kvm/vm1/qmp.sock,server,nowait
+-chardev socket,id=qmpctl,path=/run/omloader/kvm/vm1/qmp-ctl.sock,server=on,wait=off
+-mon chardev=qmpctl,mode=control
 -serial file:/run/omloader/kvm/vm1/serial.log
 -d guest_errors
 WARN qemu_args escape hatch in use: 2 argument(s) appended verbatim (unsupported)

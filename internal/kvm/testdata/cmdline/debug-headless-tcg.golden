@@ -22,6 +22,8 @@ qemu-system-x86_64
 -display none
 -device VGA
 -qmp unix:/run/omloader/kvm/vm1/qmp.sock,server,nowait
+-chardev socket,id=qmpctl,path=/run/omloader/kvm/vm1/qmp-ctl.sock,server=on,wait=off
+-mon chardev=qmpctl,mode=control
 -kernel /mnt/images/omloader/images/vm1/vmlinuz
 -initrd /mnt/images/omloader/images/vm1/init.gz
 -append 'console=ttyS0 quiet'

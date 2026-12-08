@@ -223,7 +223,10 @@ func BuildQemu(s QemuSpec) (Cmdline, error) {
 	}
 
 	// control / logging
-	add("-qmp", "unix:"+QMPSock(s.Name)+",server,nowait")
+	// two control channels: qmp.sock (devd, short sessions) and qmp-ctl.sock (the launcher's long-lived event session);
+	// a QMP chardev serves one client at a time, so they must not share a socket.
+	add("-qmp", "unix:"+filepath.Join(s.RunDir, "qmp.sock")+",server,nowait")
+	add("-chardev", "socket,id=qmpctl,path="+filepath.Join(s.RunDir, "qmp-ctl.sock")+",server=on,wait=off", "-mon", "chardev=qmpctl,mode=control")
 	if k.Debug.Kernel != "" {
 		add("-kernel", filepath.Join(s.ImageDir, k.Debug.Kernel))
 		if k.Debug.Initrd != "" {
