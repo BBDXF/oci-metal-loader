@@ -49,12 +49,15 @@ jobs:
           make iso
           make payload ISO="$PWD/out/omloader-$OML_VERSION.iso"
           echo "VERSION=$OML_VERSION" >> "$GITHUB_ENV"
+      - name: Build KVM add-on (optional second asset, not in the zip)
+        run: OML_VERSION="$VERSION" make kvm-addon
       - name: Package
         run: |
           mkdir -p dist
           cp out/omloader-${VERSION}-packages.txt dist/
           OML_VERSION="$VERSION" ISO="$PWD/out/omloader-${VERSION}.iso" build/mk-bundle.sh
           cp out/omloader-${VERSION}.zip dist/
+          cp out/omloader-kvm-${VERSION}.sqfs out/omloader-kvm-${VERSION}.sqfs.manifest dist/
           tar -C bin -czf dist/omloader-${VERSION}-linux-amd64.tar.gz omloader
           (cd dist && sha256sum * > SHA256SUMS && cat SHA256SUMS)
           # pre-release below 0.3.0 or with a -suffix (rc, dev)
@@ -79,4 +82,6 @@ jobs:
             dist/omloader-${{ env.VERSION }}.zip
             dist/omloader-${{ env.VERSION }}-linux-amd64.tar.gz
             dist/omloader-${{ env.VERSION }}-packages.txt
+            dist/omloader-kvm-${{ env.VERSION }}.sqfs
+            dist/omloader-kvm-${{ env.VERSION }}.sqfs.manifest
             dist/SHA256SUMS

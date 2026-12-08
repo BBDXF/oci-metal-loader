@@ -22,6 +22,9 @@ func runKVM(args []string, out, errw io.Writer) int {
 		fmt.Fprint(out, kvmUsage)
 		return 0
 	}
+	if args[0] == "addon" { // L5: cmd/omloader/kvm_addon.go
+		return runKVMAddon(args[1:], out, errw)
+	}
 	lane, ok := kvmSub[args[0]]
 	if !ok {
 		fmt.Fprintf(errw, "error: unknown kvm command %q\n%s", args[0], kvmUsage)
