@@ -33,6 +33,7 @@ type dmImage struct {
 	yaml   map[string]any
 	imgDir string
 	base   string
+	kvm    bool  // kvm-vm: flatten also carries the node state (NVRAM)
 	squash bool  // base is a raw-squashfs (base = the .sqfs file)
 	size   int64 // virtual size of the base disk (inner base.raw for squashfs)
 	total  int64 // virtual size the guest saw (>= size when vm_root_size grew the origin)
@@ -62,9 +63,10 @@ func loadDMImage(o DMOptions) (*dmImage, error) {
 	if err := yaml.Unmarshal(yb, &d.yaml); err != nil {
 		return nil, err
 	}
-	if d.yaml["type"] != "lxd-vm" {
-		return nil, fmt.Errorf("image %s is not an lxd-vm image (type %v)", o.Image, d.yaml["type"])
+	if t := d.yaml["type"]; t != "lxd-vm" && t != config.TypeKVMVM {
+		return nil, fmt.Errorf("image %s is not an lxd-vm/kvm-vm image (type %v)", o.Image, d.yaml["type"])
 	}
+	d.kvm = d.yaml["type"] == config.TypeKVMVM
 	base, _ := d.yaml["base"].(string)
 	if base == "" {
 		return nil, fmt.Errorf("image.yaml has no base")
@@ -341,6 +343,19 @@ func FlattenDM(r Runner, o DMOptions) (string, error) {
 	sum, err := sha256Hex(out)
 	if err != nil {
 		return fail(err)
+	}
+	if d.kvm { // the final node's NVRAM becomes the new image's firmware template
+		if sd := snapmgr.ResolveState(d.tree, o.SnapRoot, o.Image, o.Node); sd != "" {
+			src := filepath.Join(sd, snapmgr.NVRAMFile)
+			if _, e := os.Stat(src); e == nil {
+				if err := os.MkdirAll(filepath.Join(newDir, "firmware"), 0o755); err != nil {
+					return fail(err)
+				}
+				if err := snapmgr.CopyFile(src, filepath.Join(newDir, "firmware", "OVMF_VARS.base.fd")); err != nil {
+					return fail(err)
+				}
+			}
+		}
 	}
 	d.yaml["name"], d.yaml["base"], d.yaml["sha256"] = name, "base.raw", sum
 	if o.Compress {

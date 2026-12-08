@@ -97,13 +97,14 @@ func BuildPlan(o Options, res *config.Resolved, imageDir string) (*Plan, error) 
 	if !devRe.MatchString(o.Image) {
 		return nil, fmt.Errorf("invalid image name %q", o.Image)
 	}
-	if img.Type != "lxd-vm" && img.Type != "oci" && img.Type != "lxd-container" {
+	if img.Type != "lxd-vm" && img.Type != "oci" && img.Type != "lxd-container" && img.Type != config.TypeKVMVM {
 		return nil, fmt.Errorf("boot supports types lxd-vm, oci, lxd-container; got %q", img.Type)
 	}
 	if img.Type == "oci" && !res.Config.OCIEnabled() {
 		return nil, fmt.Errorf("%s", config.OCIDisabledMsg)
 	}
-	isVM := img.Type == "lxd-vm"
+	isKVM := img.Type == config.TypeKVMVM // kvm-vm: same dm stack; base checksum is handled by the launcher (verification stamp), no vm_root_size grow
+	isVM := img.Type == "lxd-vm" || isKVM
 	base := img.Base
 	if strings.Contains(base, "://") {
 		return nil, fmt.Errorf("remote base %q not supported by boot", base)
@@ -115,7 +116,7 @@ func BuildPlan(o Options, res *config.Resolved, imageDir string) (*Plan, error) 
 	if err != nil {
 		return nil, fmt.Errorf("base image: %w", err)
 	}
-	if res.Config.Verify.BaseChecksum != "skip" && img.SHA256 != "" {
+	if !isKVM && res.Config.Verify.BaseChecksum != "skip" && img.SHA256 != "" {
 		if err := verifySHA(base, img.SHA256); err != nil {
 			return nil, err
 		}
@@ -130,7 +131,7 @@ func BuildPlan(o Options, res *config.Resolved, imageDir string) (*Plan, error) 
 	if isVM && p.Sectors == 0 {
 		return nil, fmt.Errorf("base image %s is empty", base)
 	}
-	if isVM {
+	if img.Type == "lxd-vm" {
 		want, werr := config.EffectiveVMRootSize(res.Config.GuestDefaults, *img)
 		if werr != nil {
 			return nil, fmt.Errorf("vm_root_size: %w", werr)
