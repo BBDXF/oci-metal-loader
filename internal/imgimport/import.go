@@ -41,6 +41,8 @@ type Options struct {
 	NoProbe bool
 	// Compress (lxd-vm): store the disk as raw-squashfs (base.raw.sqfs, zstd) instead of a plain base.raw.
 	Compress bool
+	// KVM: kvm-vm options (Kind kvm-vm); Compress also applies (raw-squashfs).
+	KVM KVMOptions
 }
 
 // ParseData parses --data specs.
@@ -104,7 +106,7 @@ func sha256File(p string) (string, error) {
 
 // Import converts the image to <out>/<name>/{base.squashfs,image.yaml}.
 func Import(o Options) (string, error) {
-	if o.Kind != "lxd" && o.Kind != "lxd-vm" && !o.ExperimentalOCI && !config.EnvOCI() && (o.OCIDisabled || config.EnvOCIOff()) {
+	if o.Kind != "lxd" && o.Kind != "lxd-vm" && o.Kind != KindKVMVM && !o.ExperimentalOCI && !config.EnvOCI() && (o.OCIDisabled || config.EnvOCIOff()) {
 		return "", fmt.Errorf("%s", config.OCIDisabledMsg)
 	}
 	if !nameRe.MatchString(o.Name) {
@@ -145,6 +147,13 @@ func Import(o Options) (string, error) {
 			return "", fmt.Errorf("data volumes are only supported for containers")
 		}
 		yml, err = importLXDVM(o, tmp)
+	case KindKVMVM:
+		if len(extra) > 0 {
+			return "", fmt.Errorf("data volumes are only supported for containers")
+		}
+		if yml, err = importKVM(o, tmp); err == nil && o.Compress {
+			yml, err = compressVM(o, tmp, yml)
+		}
 	default:
 		yml, err = importOCI(o, sq)
 	}

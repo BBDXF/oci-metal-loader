@@ -1,0 +1,56 @@
+{
+  "bsd": {
+    "firmware": "uefi",
+    "machine": "q35",
+    "cpu_model": "host",
+    "hyperv": "off",
+    "disk_bus": "virtio",
+    "nic_model": "virtio-net",
+    "vga": "std"
+  },
+  "custom": {
+    "firmware": "uefi",
+    "machine": "q35",
+    "cpu_model": "host",
+    "hyperv": "off",
+    "disk_bus": "virtio",
+    "nic_model": "virtio-net",
+    "vga": "virtio"
+  },
+  "legacy": {
+    "firmware": "bios",
+    "machine": "pc",
+    "cpu_model": "qemu64",
+    "hyperv": "off",
+    "disk_bus": "ide",
+    "nic_model": "e1000",
+    "vga": "std"
+  },
+  "linux": {
+    "firmware": "uefi",
+    "machine": "q35",
+    "cpu_model": "host",
+    "hyperv": "off",
+    "disk_bus": "virtio",
+    "nic_model": "virtio-net",
+    "vga": "virtio"
+  },
+  "macos": {
+    "firmware": "uefi",
+    "machine": "q35",
+    "cpu_model": "Haswell-noTSX",
+    "hyperv": "off",
+    "disk_bus": "sata",
+    "nic_model": "vmxnet3",
+    "vga": "vmware"
+  },
+  "windows": {
+    "firmware": "uefi",
+    "machine": "q35",
+    "cpu_model": "host",
+    "hyperv": "on",
+    "disk_bus": "virtio",
+    "nic_model": "virtio-net",
+    "vga": "std"
+  }
+}
