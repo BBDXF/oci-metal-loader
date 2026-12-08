@@ -14,6 +14,7 @@ import (
 	"omloader/internal/boot"
 	"omloader/internal/config"
 	"omloader/internal/imgimport"
+	"omloader/internal/kvm"
 )
 
 const usage = `usage:
@@ -57,7 +58,7 @@ func run(args []string, out, errw io.Writer) int {
 	if len(args) >= 1 && (args[0] == "version" || args[0] == "--version") {
 		return runVersion(args[1:], out, errw)
 	}
-	if len(args) < 1 || (len(args) < 2 && args[0] != "boot" && args[0] != "payload" && args[0] != "guest-assemble" && args[0] != "snapshot" && args[0] != "tui") {
+	if len(args) < 1 || (len(args) < 2 && args[0] != "boot" && args[0] != "payload" && args[0] != "guest-assemble" && args[0] != "snapshot" && args[0] != "tui" && args[0] != "kvm" && args[0] != "devd") {
 		fmt.Fprint(errw, usage)
 		return 1
 	}
@@ -161,6 +162,9 @@ func runBoot(args []string, out, errw io.Writer) int {
 	res, err := config.Load(*cfg, filepath.Join(dir, "image.yaml"))
 	if err != nil {
 		return fail(err)
+	}
+	if res.Image.Type == "kvm-vm" {
+		return kvm.RunBoot(kvm.BootArgs{Image: *image, Snapshot: *snap, Ephemeral: *eph, DryRun: *dry, RO: *ro, ConfigPath: *cfg, ImagesRoot: *ir, SnapRoot: *sr, ImageCfg: res.Image}, out, errw)
 	}
 	ini, skipInit, err := boot.ResolveInit(&res.Config, boot.ImageHints{Templates: res.Image.LXDTemplates}, *image, dir,
 		*acceptDefaults || kernelArg("omloader.init") == "accept", *dry)
