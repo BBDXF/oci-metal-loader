@@ -198,7 +198,7 @@ sect sb_post | grep -qx NONE && sect sb_post | grep -qx NO_DM && pass "(10) SB r
 # (11) evdev hotkey force-stop (outer QMP sendkey ctrl+alt+shift+f12 -> devd ComboTracker -> QMP quit)
 if sect r_hk_devd_log | grep -qi 'force_stop hotkey'; then pass "(11) hotkey: devd saw ctrl+alt+shift+f12 on the outer keyboard and quit the inner QEMU"; else fail "(11) hotkey: devd.log: $(sect r_hk_devd_log | tr '\n' '|' | cut -c1-300)"; fi
 grep -qE 'E2EKVM:RUNHK_DONE' $L && pass "(11) hotkey stop: $(grep -o 'RUNHK_DONE rc=[0-9]*' $L | head -1)" || note "(11) hotkey stop: $(grep -E 'E2EKVM:RUNHK' $L | tr '\n' ' ')"
-sect pre_input | grep -qi 'AT Keyboard' && pass "(11) outer VM exposes keyboard event nodes for devd ($(sect pre_input | grep -cE 'event[0-9]+') lines in /dev/input)" || note "(11) pre_input: $(sect pre_input | tr '\n' '|' | cut -c1-200)"
+sect pre_input | grep -qi 'keyboard' && pass "(11) outer VM exposes keyboard event nodes for devd ($(sect pre_input | grep -cE 'event[0-9]+') lines in /dev/input)" || note "(11) pre_input: $(sect pre_input | tr '\n' '|' | cut -c1-200)"
 # (12) direct-io on the raw-squashfs base (losetup --direct-io=on on a squashfs-inner file -> EINVAL; AssembleStack retries silently)
 if sect dio_probe | grep -qE 'DIO_ON_RC=[1-9]' && sect dio_probe | grep -q 'PLAIN_RC=0' && sect dio_probe | grep -q DIO_PROBE_DONE; then
   pass "(12) O_DIRECT probe: losetup --direct-io=on on a squashfs-inner file fails, plain loop works -> the silent retry is what boots the raw-squashfs base"

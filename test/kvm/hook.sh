@@ -68,7 +68,7 @@ losetup -a 2>/dev/null | grep -E \"$IMG/base.raw.sqfs|\$M/\" | cut -d: -f1 | whi
 rmdir \$M 2>/dev/null
 echo DIO_PROBE_DONE"
 # ---- input topology (the hotkey path): devd watches the keyboard event nodes of the LIVE loader system ----
-tsh pre_input "grep -B1 -A4 -iE 'Keyboard|Power Button' /proc/bus/input/devices | grep -E 'Name:|Handlers:'; echo ---; ls -l /dev/input/ | head -12"
+tsh pre_input "grep -B1 -A4 -iE 'Keyboard|Power Button' /proc/bus/input/devices | grep -E 'Name=|Handlers='; echo ---; ls -l /dev/input/ | head -12"
 # ---- virtiofs share dir + probe file (the guest reads it and writes guest-write back) ----
 mkdir -p /mnt/images/omloader/share && echo OMLSHARE-PROBE-OK > /mnt/images/omloader/share/share-probe
 tsh pre_fmt "grep -E 'format:|raw_size:|shares:|secure_boot' $IMG/image.yaml"
