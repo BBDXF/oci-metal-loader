@@ -182,8 +182,8 @@ func TestGuestPortModel(t *testing.T) {
 		n, p2, p3 int
 		ss, want  bool
 	}{
-		{1, 15, 15, true, true}, {15, 15, 15, true, true}, {16, 15, 15, false, false},
-		{5, 8, 4, true, false}, {4, 8, 4, true, true}, {8, 8, 4, false, true}, {0, 8, 4, false, false},
+		{1, 15, 15, true, true}, {13, 15, 15, true, true}, {14, 15, 15, true, false}, {16, 15, 15, false, false},
+		{5, 8, 4, true, false}, {4, 8, 4, true, true}, {6, 8, 4, false, true}, {7, 8, 4, false, false}, {0, 8, 4, false, false},
 	} {
 		if Eligible(c.n, c.p2, c.p3, c.ss) != c.want {
 			t.Errorf("Eligible(%d,%d,%d,%v) != %v", c.n, c.p2, c.p3, c.ss, c.want)
@@ -196,7 +196,7 @@ func cand(path string, ss, present bool) *PathPlan {
 }
 
 func TestAllocatorBudgetAndPriority(t *testing.T) {
-	a := NewAllocator(3, 3) // 3 bus ports
+	a := NewAllocator(5, 5) // 3 usable bus ports (2 reserved for the input devices)
 	now := time.Unix(1000, 0)
 	cs := []*PathPlan{cand("1-1", false, true), cand("1-2", false, true), cand("1-3", false, false), cand("1-4", false, false)}
 	r := a.Sync(cs, now)

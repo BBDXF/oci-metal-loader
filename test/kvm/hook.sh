@@ -24,6 +24,7 @@ startvm() { # tag [args...]
   cat > $E/$tag.sh <<SH
 #!/bin/bash
 export PATH=$PATH
+${OMLOADER_KVM_HEADLESS:+export OMLOADER_KVM_HEADLESS=$OMLOADER_KVM_HEADLESS}
 omloader kvm run kvmt $KR $* > $E/$tag.out 2>&1
 echo \$? > $E/$tag.rc
 SH
@@ -75,10 +76,13 @@ tsh r1_guest_usb2 "grep -E 'OMLKVM_USB' $E/run1.out"
 m UNPLUG_READY
 if waitfor $E/run1.out 'OMLKVM_USB_GONE .*serial=HOTPLUG1' 50 $E/run1.rc; then m UNPLUG_SEEN; else m UNPLUG_TIMEOUT; fi
 tsh r1_devd_log "tail -30 $RUN/devd.log"
+tsh r1_pb 'grep -B1 -A5 "Power Button" /proc/bus/input/devices | head -12; for p in $(pgrep -f "omloader kvm run"); do echo pid $p; ls -l /proc/$p/fd | grep -c input; done'
 m POWER_READY   # harness: outer QMP system_powerdown (the ACPI power button of the OUTER machine)
-if waitfor $E/run1.rc . 90; then m "RUN1_DONE rc=$(cat $E/run1.rc)"; else m RUN1_TIMEOUT; fi
+if waitfor $E/run1.rc . 60; then m "RUN1_DONE rc=$(cat $E/run1.rc)"; else m RUN1_TIMEOUT; fi
 tsh r1_dmesg "dmesg | grep -iE 'segfault|trap|Xwayland|general prot' | tail -5 | cut -c1-250"
 tsh r1_out "grep -v OMLKVM_HEARTBEAT $E/run1.out | cut -c1-220 | tail -40"
+# full cage/qemu stderr (no truncation): the SDL/cage segfault message is usually here and cut off by the tail above
+tsh r1_out_full "cat $E/run1.out"
 tsh r1_logs "for f in $RUN/qemu.log $RUN/devd.log; do echo == \$f; tail -n 8 \$f | cut -c1-200; done"
 sleep 2
 # ---- invariants after the VM ----

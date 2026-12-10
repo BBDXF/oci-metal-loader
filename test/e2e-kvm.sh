@@ -57,6 +57,7 @@ dd if=$P2 of=$D bs=512 seek=$((2048+160*2048)) conv=notrunc,sparse status=none
 rm -f $P1 $P2; rm -rf $W/stage $W/stage2
 # ---- stage disk with the hook, extra emulated usb devices ----
 rm -rf $W/hk; mkdir -p $W/hk; cp $T/kvm/hook.sh $W/hk/kvm-hook.sh; cp $T/kvm/hook-wrap.sh $W/hk/hook.sh
+if [ "${OML_HEADLESS:-0}" = 1 ]; then sed -i '1a export OMLOADER_KVM_HEADLESS=1' $W/hk/kvm-hook.sh; echo "hook: injected OMLOADER_KVM_HEADLESS=1 (headless mode)"; fi
 rm -f $W/hk.img; truncate -s 8M $W/hk.img; mkfs.ext4 -q -L OMLSTAGE -d $W/hk $W/hk.img
 for n in pre1 hp1; do rm -f $W/$n.img; truncate -s 4M $W/$n.img; done
 set +e
@@ -116,13 +117,17 @@ if [ "$(rc attach)" = 0 ]; then pass "(2) kvm addon attach (overlay on /usr: $(s
 sect sdl | grep -qE '^sdl' && pass "(2) qemu -display help lists sdl" || fail "(2) sdl missing: $(sect sdl | tr '\n' ' ' | cut -c1-300)"
 sect dri | grep -q 'card0' && pass "outer VGA gives /dev/dri/card0" || fail "no /dev/dri/card0 in the outer VM"
 sect dri | grep -q '/dev/kvm' && pass "/dev/kvm exists inside the outer VM (nested KVM)" || fail "no /dev/kvm in the outer VM (nested KVM off: inner guest runs TCG)"
-# (3) display
-if [ -f $W/before.stat ] && [ -f $W/during.stat ]; then
-  nb=$(grep -o 'nonblack=[0-9.]*' $W/during.stat | cut -d= -f2); col=$(grep -o 'colors=[0-9]*' $W/during.stat | cut -d= -f2)
-  if python3 -c "import sys; sys.exit(0 if float('${nb:-0}')>0.01 and int('${col:-0}')>=2 else 1)" 2>/dev/null; then pass "(3) outer screendump during the VM is not black ($(cat $W/during.stat))"; else fail "(3) outer screen black/flat during the VM: $(cat $W/during.stat 2>/dev/null)"; fi
-  cmp -s $W/before.ppm $W/during.ppm && fail "(3) outer screen identical before/during the VM (cage/SDL not showing)" || pass "(3) outer screen changed once the VM runs"
-else fail "(3) no screendumps"; fi
-sect r1_cage_env | grep -q 'cage_pid=[0-9]' && pass "(3) cage process runs ($(sect r1_cage_env | grep -E 'LIBSEAT|WLR_BACKENDS' | tr '\n' ' '))" || fail "(3) no cage process: $(sect r1_cage_env | tr '\n' '|' | cut -c1-300)"
+# (3) display (headless mode runs -display none, so on-screen cage/SDL is expected absent)
+if [ "${OML_HEADLESS:-0}" = 1 ]; then
+  note "(3) headless mode (-display none): on-screen cage/SDL assertions skipped; display correctness is a separate finding"
+else
+  if [ -f $W/before.stat ] && [ -f $W/during.stat ]; then
+    nb=$(grep -o 'nonblack=[0-9.]*' $W/during.stat | cut -d= -f2); col=$(grep -o 'colors=[0-9]*' $W/during.stat | cut -d= -f2)
+    if python3 -c "import sys; sys.exit(0 if float('${nb:-0}')>0.01 and int('${col:-0}')>=2 else 1)" 2>/dev/null; then pass "(3) outer screendump during the VM is not black ($(cat $W/during.stat))"; else fail "(3) outer screen black/flat during the VM: $(cat $W/during.stat 2>/dev/null)"; fi
+    cmp -s $W/before.ppm $W/during.ppm && fail "(3) outer screen identical before/during the VM (cage/SDL not showing)" || pass "(3) outer screen changed once the VM runs"
+  else fail "(3) no screendumps"; fi
+  sect r1_cage_env | grep -q 'cage_pid=[0-9]' && pass "(3) cage process runs ($(sect r1_cage_env | grep -E 'LIBSEAT|WLR_BACKENDS' | tr '\n' ' '))" || fail "(3) no cage process: $(sect r1_cage_env | tr '\n' '|' | cut -c1-300)"
+fi
 # (4) guest marker
 if grep -q 'E2EKVM:GUEST_UP1' $L && sect r1_guest_usb | grep -q 'OMLKVM_GUEST_OK'; then pass "(4) inner guest reached OMLKVM_GUEST_OK ($(grep -o 'GUEST_UP1 after [0-9]*s' $L | head -1))"; else fail "(4) guest marker missing"; fi
 sect r1_guest_usb | grep -q 'OMLKVM_DISK /dev/vd' && pass "(4) guest sees the dm-snapshot disk (virtio-blk)" || fail "(4) guest disk missing"

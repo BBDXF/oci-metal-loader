@@ -242,7 +242,7 @@ func TestEngineEvdev(t *testing.T) {
 }
 
 func TestEngineOverflowPriority(t *testing.T) {
-	e, tr, q := engineFor(t, func(c *devdcfg.Config) { c.XHCI.P2, c.XHCI.P3 = 4, 4 })
+	e, tr, q := engineFor(t, func(c *devdcfg.Config) { c.XHCI.P2, c.XHCI.P3 = 6, 6 })
 	t0 := time.Unix(0, 0)
 	e.Pass(q, t0)
 	if e.Alloc.Used() != 4 {

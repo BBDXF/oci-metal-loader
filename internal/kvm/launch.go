@@ -507,6 +507,14 @@ func (e *Env) launch(p *Prepared) int {
 		devdRestore()
 	})
 
+	// logind would otherwise power the whole loader off on the power key (found by e2e-kvm): hold a handle-power-key inhibitor for the
+	// session; the launcher's own evdev watch turns the key into ACPI powerdown of the guest.
+	if _, lerr := e.LookPath("systemd-inhibit"); lerr == nil {
+		if ip, ierr := e.Procs.Start(ProcSpec{Name: "inhibit", Argv: []string{"systemd-inhibit", "--what=handle-power-key:handle-reboot-key", "--who=omloader", "--why=kvm-vm " + a.Image + " is running", "--mode=block", "sleep", "infinity"}, LogFile: filepath.Join(p.Run, "inhibit.log")}); ierr == nil {
+			push("power-key inhibitor", func() { e.stop(ip, syscall.SIGTERM, 3*time.Second) })
+		}
+	}
+
 	// monitor
 	crashed := e.monitor(p, qp, ctl, &qemuExited, devdDone, devdRestore)
 	cleanup()

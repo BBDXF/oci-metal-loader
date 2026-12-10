@@ -5,6 +5,8 @@ run dmsetup create oml-vm1-n1 --table 0 2048 snapshot /dev/loop0 /dev/loop1 P 8
 start qemu
 qmp-close qmp.sock
 start devd
+start inhibit
+signal inhibit terminated
 signal devd terminated
 run /usr/bin/omloader devd restore --run-dir $RUN
 qmp-close qmp-ctl.sock

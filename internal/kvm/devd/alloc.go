@@ -21,11 +21,15 @@ const HoldDelay = 3 * time.Second
 //   - with p2 == p3 every port is eligible for both speeds.
 //
 // ⚠ ASSUMPTION: the QEMU command-line `port=` of a USB device is the 1-based USBPort index (path "n").
+// ReservedTop: the highest bus ports belong to the launcher's static input devices (usb-kbd, usb-tablet/usb-mouse pinned with port=;
+// without pinning QEMU gives them ports 1 and 2 and every placeholder there fails with "usb port N not found (in use?)", found by e2e-kvm).
+const ReservedTop = 2
+
 const AssumeNote = "xHCI: one bus port per device; port n supports USB2 iff n<=p2, USB3 iff n<=p3"
 
 // Eligible reports whether guest bus port n can carry a placeholder of the given speed class.
 func Eligible(n, p2, p3 int, ss bool) bool {
-	if n < 1 || n > max(p2, p3) {
+	if n < 1 || n > max(p2, p3)-ReservedTop {
 		return false
 	}
 	if ss {

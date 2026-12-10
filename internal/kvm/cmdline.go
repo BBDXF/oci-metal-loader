@@ -3,6 +3,7 @@ package kvm
 import (
 	"fmt"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"omloader/internal/config"
@@ -156,12 +157,13 @@ func BuildQemu(s QemuSpec) (Cmdline, error) {
 	if err := x.Validate(); err != nil {
 		return c, err
 	}
+	xp := x.P2 // static input devices sit on the top USB2 ports (devd.ReservedTop keeps placeholders off them)
 	add("-device", fmt.Sprintf("qemu-xhci,id=%s,p2=%d,p3=%d", x.ID, x.P2, x.P3))
 	switch ResolveHID(HIDMode(k.Devices.Input.HID), DisplayLocal) {
 	case HIDWindow:
-		add("-device", "usb-kbd,bus="+x.ID+".0", "-device", "usb-tablet,bus="+x.ID+".0")
+		add("-device", "usb-kbd,bus="+x.ID+".0,port="+strconv.Itoa(xp), "-device", "usb-tablet,bus="+x.ID+".0,port="+strconv.Itoa(xp-1))
 	case HIDEvdev:
-		add("-device", "usb-kbd,bus="+x.ID+".0", "-device", "usb-mouse,bus="+x.ID+".0") // fed by devd's input-linux objects
+		add("-device", "usb-kbd,bus="+x.ID+".0,port="+strconv.Itoa(xp), "-device", "usb-mouse,bus="+x.ID+".0,port="+strconv.Itoa(xp-1)) // fed by devd's input-linux objects
 	}
 
 	// boot order -> bootindex
