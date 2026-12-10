@@ -13,6 +13,19 @@ for sch, f in jobs:
     for e in errs[:5]:
         print("   ", "/".join(map(str, e.absolute_path)), e.message[:160])
     bad += bool(errs)
+
+# kvm.ports.excludes: a real per-machine opt-out list must validate against the schema (the Go
+# validator checks entries with the same sysfs USB path pattern -- see kvm_validate.go).
+ports_schema = json.load(open(os.path.join(root, "schema", "omloader.schema.json")))["properties"]["kvm"]["properties"]["ports"]
+for doc, want_ok in [
+    ({"policy": "all", "excludes": {"4c4f3d2a-9b1c-4e5f-8a6b-7c8d9e0f1a2b": ["1-6", "2-8.1"]}}, True),
+    ({"policy": "all", "excludes": {"4c4f3d2a-9b1c-4e5f-8a6b-7c8d9e0f1a2b": ["not-a-port"]}}, False),
+    ({"policy": "all", "excludes": {"4c4f3d2a-9b1c-4e5f-8a6b-7c8d9e0f1a2b": "1-6"}}, False),
+]:
+    errs = list(jsonschema.Draft7Validator(ports_schema).iter_errors(doc))
+    good = (not errs) == want_ok
+    print(("ok   " if good else "FAIL ") + "kvm.ports schema excludes " + ("accepts" if want_ok else "rejects"))
+    bad += not good
 rc = 1 if bad else 0
 
 # kvm-vm fixtures (internal/config/testdata/kvm): valid-*/unimpl-* must pass the schema (unimpl-* are rejected by the Go
