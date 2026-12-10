@@ -35,7 +35,7 @@
 2. **安装：** 把 `omloader-<版本>.zip` 解压到数据分区的**根目录**（直接是文件，没有版本号目录）。压缩包根目录 = 分区根目录（由 `build/mk-bundle.sh`、`make bundle` 生成）。压缩包里没有 `ventoy.json`：请把 `ventoy/ventoy.json.example` 手工合并进你自己的（不要覆盖已有文件，见 [ventoy.md](ventoy.md)）。
 3. **可选，Debian live 底座：** 把官方 Debian live ISO 拷到 `omloader/lives/`（文件名任意 `*.iso`，不含空格；仅支持 Debian）：Debian 13 stable 见 <https://cdimage.debian.org/debian-cd/current-live/amd64/iso-hybrid/>，或 testing 每周版 `debian-live-testing-amd64-standard.iso`（<https://cdimage.debian.org/cdimage/weekly-live-builds/amd64/iso-hybrid/>，内核/固件最新；未经 omloader 测试，文件名每周被覆盖）。何时值得用：见 [README「底座：omloader-mini.iso 与 Debian live ISO」](../README.zh-CN.md)。
 4. 从盘启动电脑（UEFI，关闭 Secure Boot）。在 Ventoy 主菜单按 **F6**：omloader 菜单第一项 `omloader mini (/omloader/omloader-mini.iso)`（默认，8 秒后自动启动），之后每个 `omloader/lives/*.iso` 一项 `omloader live: <路径>`。使用 `ventoy.json.example` 的设置（`VTOY_DEFAULT_IMAGE` = `F6>omloader mini (...)`）时，Ventoy 的 5 秒超时后会自动打开 F6 菜单。F6 菜单是 Ventoy 的 GRUB 菜单，Ventoy 主列表不受影响。
-5. **升级：** 只用新压缩包覆盖 `omloader/omloader-mini.iso`、`omloader/inject/`（payload，版本必须与 mini ISO 一致）和 `ventoy/ventoy_grub.cfg`。保留 `omloader/images/`、`omloader/store.img`、`omloader/boot.yaml`、`omloader/last-boot` 以及你的 `ventoy/ventoy.json`。`omloader/sources.yaml` 改过之后就是你的（只在想获取新的内置镜像站时才覆盖）；`schema/`、`examples/` 只是参考副本，可随意覆盖。
+5. **升级：** 只用新压缩包覆盖 `omloader/omloader-mini.iso`、`omloader/addons/kvm.sqfs`（与 loader 版本绑定）、`omloader/inject/`（payload，版本必须与 mini ISO 一致）和 `ventoy/ventoy_grub.cfg`。保留 `omloader/images/`、`omloader/store.img`、`omloader/boot.yaml`、`omloader/last-boot` 以及你的 `ventoy/ventoy.json`。`omloader/sources.yaml` 改过之后就是你的（只在想获取新的内置镜像站时才覆盖）；`schema/`、`examples/` 只是参考副本，可随意覆盖。
 
 **安装压缩包后数据分区的布局**（`[zip]` = 来自压缩包，`[你]` = 由你或加载器创建）：
 

@@ -10,7 +10,7 @@
 
 ## 下载
 
-从 [Releases 页面](https://github.com/BBDXF/oci-metal-loader/releases)下载唯一的统一压缩包 `omloader-<版本>.zip`（以及 `SHA256SUMS`、`omloader-<版本>-packages.txt`、静态 `linux-amd64` 压缩包），用 `sha256sum -c --ignore-missing SHA256SUMS` 校验。压缩包根目录 = Ventoy 数据分区根目录（UEFI，关闭 Secure Boot）：**安装** = 解压到该分区根目录，并把 `ventoy/ventoy.json.example` 合并进 `ventoy/ventoy.json`；**升级** = 只覆盖 `omloader/omloader-mini.iso`、`omloader/inject/`、`ventoy/ventoy_grub.cfg`（不要动 `images/`、`store.img`、`boot.yaml`）。也可自行构建：`make iso payload bundle`（[build/README.md](build/README.md)）。
+从 [Releases 页面](https://github.com/BBDXF/oci-metal-loader/releases)下载唯一的统一压缩包 `omloader-<版本>.zip`（以及 `SHA256SUMS`、`omloader-<版本>-packages.txt`、静态 `linux-amd64` 压缩包），用 `sha256sum -c --ignore-missing SHA256SUMS` 校验。压缩包根目录 = Ventoy 数据分区根目录（UEFI，关闭 Secure Boot）：**安装** = 解压到该分区根目录，并把 `ventoy/ventoy.json.example` 合并进 `ventoy/ventoy.json`；**升级** = 只覆盖 `omloader/omloader-mini.iso`、`omloader/addons/kvm.sqfs`、`omloader/inject/`、`ventoy/ventoy_grub.cfg`（不要动 `images/`、`store.img`、`boot.yaml`）。也可自行构建：`make iso payload bundle`（[build/README.md](build/README.md)）。
 
 `omloader` 是一个 UEFI 加载器（基础 ISO `omloader-mini.iso` + 一个 payload，见 [docs/ventoy.md](docs/ventoy.md)），可以放在 [Ventoy](https://github.com/ventoy/Ventoy) 盘里（也能单独启动）。把 **LXD VM（整盘）镜像和容器镜像**放进盘里，选一个，
 它就直接在真实硬件上运行：**不用安装，不用虚拟化**，支持类似虚拟机的快照，数据重启后不丢。
@@ -202,7 +202,7 @@ F6 菜单会列出 `omloader/lives/*.iso` 的每个文件（通配，任意名�
 
 **选择底座**
 - 用 **mini**（默认）：它是经过测试的底座，内核更新（7.3，trixie-backports；`KERNEL_SUITE=stable` 构建 6.12），固件 20260916。仅当硬件需要 mini 没有的固件时才换 Debian live 13 ISO（live 固件集更全，但内核较旧，为 6.12）。底座在 F6 菜单里选，`boot.yaml` 中没有对应设置。
-- payload 只有一个文件 `omloader/inject/omloader-payload.cpio.gz`，版本须与 mini ISO 一致（缺失会明确报错）。下载后用 `sha256sum` 校验。升级 = 只覆盖 `omloader-mini.iso`、`inject/`、`ventoy_grub.cfg`。
+- payload 只有一个文件 `omloader/inject/omloader-payload.cpio.gz`，版本须与 mini ISO 一致（缺失会明确报错）。下载后用 `sha256sum` 校验。升级 = 只覆盖 `omloader-mini.iso`、`addons/kvm.sqfs`、`inject/`、`ventoy_grub.cfg`。
 
 **存储布局**
 - 最稳健：**`OMLOADER` ext4 分区**（日志、断电、无需预分配）；ISO 和基础镜像留在 exFAT/NTFS 数据分区。用 Ventoy2Disk 预留空间，再 `mkfs.ext4 -L OMLOADER /dev/sdX3`，加载器按标签查找。

@@ -44,7 +44,7 @@ iso: iso-local
 iso-local:
 	build/build-iso.sh
 
-# ONE user-facing zip = Ventoy data partition root (ISO, payload, grub cfg, boot.yaml, examples...). Needs out/omloader.iso + out/omloader-payload.cpio.gz
+# ONE user-facing zip = Ventoy data partition root (ISO, payload, KVM add-on when built, grub cfg, boot.yaml, examples...). Needs out/omloader.iso + out/omloader-payload.cpio.gz
 bundle:
 	build/mk-bundle.sh
 

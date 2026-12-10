@@ -148,9 +148,12 @@ TUI:`kvm-vm` 类型镜像标 `[VM]`;`K` 打开 **KVM 屏**(add-on 状态、docto
 ## add-on(`kvm.sqfs`)
 
 KVM/QEMU 二进制与库**没有**打进 loader ISO。它们以单个只读 squashfs `omloader/addons/kvm.sqfs`
-(约 23 MiB,无 Mesa/LLVM/GTK)交付,由 `omloader kvm addon attach` loop 挂载并 overlay 到 `/usr`。
+(约 25 MiB,无 Mesa/LLVM/GTK)交付,由 `omloader kvm addon attach` loop 挂载并 overlay 到 `/usr`。
 `kvm run` / `doctor` 在缺 QEMU 时自动 attach 一次。add-on 针对完整 Debian trixie live 基础构建;
 mini 基础可能缺少它依赖的基础库。
+
+release 压缩包按这个路径**内置**交付(与 loader 版本绑定);release 页另有同名单独文件
+`omloader-kvm-<版本>.sqfs`,只更新扩展包时可用。
 
 ## MVP 之外(计划后续)
 

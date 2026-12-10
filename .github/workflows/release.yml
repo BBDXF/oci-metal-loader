@@ -49,7 +49,7 @@ jobs:
           make iso
           make payload ISO="$PWD/out/omloader-$OML_VERSION.iso"
           echo "VERSION=$OML_VERSION" >> "$GITHUB_ENV"
-      - name: Build KVM add-on (optional second asset, not in the zip)
+      - name: Build KVM add-on (shipped inside the zip; also published as a standalone asset)
         run: OML_VERSION="$VERSION" make kvm-addon
       - name: Package
         run: |

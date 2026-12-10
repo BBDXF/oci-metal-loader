@@ -167,10 +167,14 @@ lines, plan preview, display mode) and the **VM ports screen** (assign wizard, o
 ## The add-on (`kvm.sqfs`)
 
 KVM/QEMU binaries and libraries are **not** baked into the loader ISO. They ship as a single
-read-only squashfs, `omloader/addons/kvm.sqfs` (~23 MiB, no Mesa/LLVM/GTK), loop-mounted and
+read-only squashfs, `omloader/addons/kvm.sqfs` (~25 MiB, no Mesa/LLVM/GTK), loop-mounted and
 overlaid onto `/usr` by `omloader kvm addon attach`. `kvm run` / `doctor` auto-attach it once if QEMU
 is missing. The add-on is built against the full Debian trixie live base; a mini base may miss base
 libraries it expects.
+
+The release zip ships the add-on at exactly that path (version-pinned to the bundle); the release
+page also carries it standalone as `omloader-kvm-<version>.sqfs` if you only want to update the
+add-on.
 
 ## Not in the MVP (planned later)
 
