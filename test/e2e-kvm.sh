@@ -7,7 +7,7 @@
 # Needs out/omloader.iso, out/kvm.sqfs (make kvm-addon-remote), out/fixture-{vmlinuz,initrd.img} (make fixture), a static busybox, nested KVM
 # for speed (falls back to TCG for the OUTER vm only if kvm is missing: the inner guest then also runs TCG, much slower).
 # Env: SKIP_PAYLOAD=1 reuse out/omloader-payload.cpio.gz (default: rebuild it from bin/omloader + build/payload/rootfs)  TIMEOUT=outer vm limit (default 420)
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"; O=$ROOT/out; W=$ROOT/work/kvm; T=$ROOT/test
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"; O=$ROOT/out; W=$ROOT/work/kvme; T=$ROOT/test
 FAIL=0; T0=$(date +%s)
 pass() { echo "PASS: $*"; }; fail() { echo "FAIL: $*"; FAIL=1; }
 note() { echo "NOTE: $*"; }
@@ -164,7 +164,7 @@ sect r2_post | grep -q NONE && pass "(8) run 2: no leftovers" || fail "(8) run 2
 # exit action poweroff (run 3): the outer vm must power off by itself
 if grep -q 'E2EKVM:GUEST_UP3' $L && [ "$OUTERRC" != running ] && ! grep -q 'RUN3_STILL_ALIVE' $L; then pass "(6) exit action poweroff: launcher ended the run and the outer machine powered off (rc=$OUTERRC)"; else fail "(6) exit action poweroff: outer rc=$OUTERRC $(grep -E 'E2EKVM:(GUEST_UP3|RUN3)' $L | tr '\n' ' ')"; fi
 echo "==== inner-run diagnostics (excerpts)"
-for s in r1_out r1_cage_env r1_devd_status_hp r1_devd_log r1_logs; do echo "--- $s"; sect $s | cut -c1-200 | head -30; done
+for s in r1_dmesg r1_out r1_cage_env r1_devd_status_hp r1_devd_log r1_logs; do echo "--- $s"; sect $s | cut -c1-200 | head -30; done
 echo "outer log: $W/loader.clean ($(wc -l < $L) lines)"
 echo "DURATION e2e-kvm body: $(( $(date +%s) - T0 )) s"
 [ $FAIL = 0 ] && echo "E2E-KVM: ALL PASS" || echo "E2E-KVM: FAILED"

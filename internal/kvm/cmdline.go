@@ -75,17 +75,13 @@ func CageEnv(runtimeDir string) []string {
 		"XDG_RUNTIME_DIR=" + runtimeDir,
 		"LIBSEAT_BACKEND=builtin", // no seatd/logind on the loader: wlroots opens the VT and DRM itself (root)
 		"WLR_BACKENDS=drm,libinput",
-		"WLR_RENDERER=pixman",        // software renderer: no EGL/GBM/Mesa
-		"WLR_NO_HARDWARE_CURSORS=1",  // DRM dumb buffers: draw the cursor in software
-		"WLR_LIBINPUT_NO_DEVICES=1",  // start even if no input device exists yet (hot-plug later)
-		"WLR_XWAYLAND=/bin/true",     // cage aborts when it cannot find Xwayland; the add-on ships none (lazy, only started for X clients: never)
-		"SDL_VIDEODRIVER=wayland",    // SDL talks to cage; never kmsdrm/x11
+		"WLR_RENDERER=pixman",       // software renderer: no EGL/GBM/Mesa
+		"WLR_NO_HARDWARE_CURSORS=1", // DRM dumb buffers: draw the cursor in software
+		"WLR_LIBINPUT_NO_DEVICES=1", // start even if no input device exists yet (hot-plug later)
+		// QEMU's SDL runs on cage's rootless Xwayland: SDL's Wayland backend hangs (libdecor without a plugin) and then segfaults
+		// (GL window recreate, Wayland_DestroyWindow) without Mesa/EGL (found by e2e-kvm)
+		"SDL_VIDEODRIVER=x11",
 		"SDL_RENDER_DRIVER=software", // SDL2 software renderer (no GL/GLES)
-		// SDL's window-framebuffer path otherwise tries an OpenGL renderer, which recreates the Wayland window as GL and hangs/segfaults
-		// (Wayland_DestroyWindow, found by e2e-kvm) when there is no EGL/Mesa
-		"SDL_FRAMEBUFFER_ACCELERATION=0",
-		// libdecor without a plugin (none shipped) makes SDL's Wayland ShowWindow wait forever for a configure; cage needs no client decorations
-		"SDL_VIDEO_WAYLAND_ALLOW_LIBDECOR=0",
 	}
 }
 

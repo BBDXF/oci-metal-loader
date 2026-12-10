@@ -77,6 +77,7 @@ if waitfor $E/run1.out 'OMLKVM_USB_GONE .*serial=HOTPLUG1' 50 $E/run1.rc; then m
 tsh r1_devd_log "tail -30 $RUN/devd.log"
 m POWER_READY   # harness: outer QMP system_powerdown (the ACPI power button of the OUTER machine)
 if waitfor $E/run1.rc . 90; then m "RUN1_DONE rc=$(cat $E/run1.rc)"; else m RUN1_TIMEOUT; fi
+tsh r1_dmesg "dmesg | grep -iE 'segfault|trap|Xwayland|general prot' | tail -5 | cut -c1-250"
 tsh r1_out "grep -v OMLKVM_HEARTBEAT $E/run1.out | cut -c1-220 | tail -40"
 tsh r1_logs "for f in $RUN/qemu.log $RUN/devd.log; do echo == \$f; tail -n 8 \$f | cut -c1-200; done"
 sleep 2
