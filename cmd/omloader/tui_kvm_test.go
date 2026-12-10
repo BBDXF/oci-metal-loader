@@ -129,14 +129,26 @@ func TestPortsLearnParsesLine(t *testing.T) {
 
 func TestKVMExitNote(t *testing.T) {
 	root := t.TempDir()
+	dir := filepath.Join(root, "win11")
+	os.MkdirAll(dir, 0o755)
+	// fallback: no result file -> rc + qemu.log tail
+	os.WriteFile(filepath.Join(dir, "qemu.log"), []byte("a\nqemu: could not open disk\n"), 0o644)
 	if s, warn := kvmExitNote("win11", 0, root); warn || !strings.Contains(s, "win11 stopped") {
 		t.Fatal(s)
 	}
-	os.MkdirAll(filepath.Join(root, "win11"), 0o755)
-	os.WriteFile(filepath.Join(root, "win11", "qemu.log"), []byte("a\nqemu: could not open disk\n"), 0o644)
 	s, warn := kvmExitNote("win11", 1, root)
 	if !warn || !strings.Contains(s, "rc=1") || !strings.HasSuffix(s, "could not open disk") {
 		t.Fatal(s)
+	}
+	// the launcher's durable result file wins (run dir may be cleaned)
+	os.WriteFile(filepath.Join(dir, "result"), []byte("ok\n"), 0o644)
+	if s, warn := kvmExitNote("win11", 0, root); warn || !strings.Contains(s, "win11 stopped") {
+		t.Fatal("result ok:", s)
+	}
+	os.WriteFile(filepath.Join(dir, "result"), []byte("fail rc=1: qemu: could not open disk\n"), 0o644)
+	s, warn = kvmExitNote("win11", 0, root) // rc ignored when the result file exists
+	if !warn || !strings.Contains(s, "win11 failed") || !strings.HasSuffix(s, "could not open disk") {
+		t.Fatal("result fail:", s)
 	}
 	_ = kvm.RunRoot
 }

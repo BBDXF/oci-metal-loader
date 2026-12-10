@@ -54,6 +54,12 @@ func DevdConfigPath(name string) string { return filepath.Join(RunDir(name), "de
 // RestorePath records host tunings (governor, ...) to undo on exit.
 func RestorePath(name string) string { return filepath.Join(RunDir(name), "restore.json") }
 
+// ResultPath is the one-line machine-readable outcome of a VM run, written by the launcher (L2) on every
+// exit path (after cleanup) and read by the TUI (L4) to build the post-VM result line. The run dir may be
+// cleaned before the TUI reads it, so this is the durable record when qemu.log is gone.
+// Content: "ok\n" on success, or "fail rc=<n>: <last qemu.log line>\n" on failure (the reason is omitted when empty).
+func ResultPath(name string) string { return filepath.Join(RunDir(name), "result") }
+
 // ---- state sidecar (per snapshot node, see plan §3) ----
 
 const (

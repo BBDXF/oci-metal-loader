@@ -314,7 +314,11 @@ func (e *Env) launch(p *Prepared) int {
 		}
 	}
 	defer cleanup()
-	fail := func(f string, v ...any) int { fmt.Fprintf(e.Err, "error: "+f+"\n", v...); return 1 }
+	fail := func(f string, v ...any) int {
+		fmt.Fprintf(e.Err, "error: "+f+"\n", v...)
+		writeResult(p.Run, 1)
+		return 1
+	}
 
 	if err := os.MkdirAll(p.Run, 0o755); err != nil {
 		return fail("%v", err)
@@ -507,9 +511,39 @@ func (e *Env) launch(p *Prepared) int {
 	return e.finish(p, crashed)
 }
 
-// restoreFile / devdFile are the contract file names (RestorePath/DevdConfigPath) below a possibly test-relocated run dir.
+// restoreFile / devdFile / resultFile are the contract file names (RestorePath/DevdConfigPath/ResultPath) below a possibly test-relocated run dir.
 func restoreFile(run string) string { return filepath.Join(run, "restore.json") }
 func devdFile(run string) string    { return filepath.Join(run, "devd.json") }
+func resultFile(run string) string  { return filepath.Join(run, "result") }
+
+// writeResult records the machine-readable one-line outcome in the run dir (ResultPath contract), best-effort:
+// "ok\n" on success, else "fail rc=<n>: <last qemu.log line>\n" (the reason is omitted when the log is gone/empty).
+func writeResult(run string, rc int) {
+	msg := "ok\n"
+	if rc != 0 {
+		msg = fmt.Sprintf("fail rc=%d", rc)
+		if l := lastLine(filepath.Join(run, "qemu.log")); l != "" {
+			msg += ": " + l
+		}
+		msg += "\n"
+	}
+	os.WriteFile(resultFile(run), []byte(msg), 0o644)
+}
+
+// lastLine returns the last non-empty trimmed line of a file ("" when unreadable/absent).
+func lastLine(path string) string {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	ls := strings.Split(strings.TrimRight(string(b), "\n"), "\n")
+	for i := len(ls) - 1; i >= 0; i-- {
+		if l := strings.TrimSpace(ls[i]); l != "" {
+			return l
+		}
+	}
+	return ""
+}
 
 func tail(path string, n int) string {
 	b, err := os.ReadFile(path)
@@ -729,11 +763,13 @@ func (e *Env) finish(p *Prepared, crashed bool) int {
 		fmt.Fprintf(e.Out, "omloader: VM stopped, %s\n", verb)
 		if _, err := e.R.Run("systemctl", verb); err != nil {
 			fmt.Fprintf(e.Err, "error: systemctl %s: %v\n", verb, err)
-			return 1
+			rc = 1
+			break
 		}
 		<-e.Clock.After(time.Minute) // do not let the TUI redraw while the machine goes down
 	default:
 		fmt.Fprintln(e.Out, "omloader: VM stopped, returning to the menu")
 	}
+	writeResult(p.Run, rc)
 	return rc
 }

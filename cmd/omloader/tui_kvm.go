@@ -369,9 +369,28 @@ func writePortTable(path, mid string, tbl []config.KVMPortEntry) error {
 	return nil
 }
 
-// kvmExitNote is the one-line result shown on the first TUI frame after a kvm-vm returned (the run dir has no result file:
-// rc comes from RunBoot, the reason from the tail of qemu.log when it failed).
+// kvmExitNote is the one-line result shown on the first TUI frame after a kvm-vm returned. It prefers the launcher's
+// durable result file (ResultPath contract; the run dir may be cleaned before qemu.log is read) and falls back to
+// rc from RunBoot + the tail of qemu.log when that file is missing.
 func kvmExitNote(image string, rc int, runRoot string) (string, bool) {
+	if b, err := os.ReadFile(filepath.Join(runRoot, image, "result")); err == nil {
+		line := strings.TrimSpace(string(b))
+		switch {
+		case line == "ok":
+			return fmt.Sprintf(tui.L.KVM.NoteStopped, image), false
+		case strings.HasPrefix(line, "fail "):
+			msg := fmt.Sprintf(tui.L.KVM.NoteFailed, image, 1)
+			if rest := strings.TrimSpace(strings.TrimPrefix(line, "fail ")); rest != "" {
+				if i := strings.Index(rest, ": "); i >= 0 {
+					if reason := strings.TrimSpace(rest[i+2:]); reason != "" {
+						msg += ": " + reason
+					}
+				}
+			}
+			return msg, true
+		}
+	}
+	// fallback: rc from RunBoot, reason from the tail of qemu.log when it failed
 	if rc == 0 {
 		return fmt.Sprintf(tui.L.KVM.NoteStopped, image), false
 	}

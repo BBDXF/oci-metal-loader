@@ -221,6 +221,10 @@ func TestRunHappyPathSequence(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(r.run, "devd.json")); err != nil {
 		t.Fatal(err)
 	}
+	// the launcher records the machine-readable outcome (ResultPath contract) for the TUI exit line
+	if b, err := os.ReadFile(filepath.Join(r.run, "result")); err != nil || string(b) != "ok\n" {
+		t.Fatalf("result: %v %q", err, b)
+	}
 	// INVARIANT: devd starts only after the QMP sockets answered and QEMU runs
 	ev := r.events()
 	if i, j := strings.Index(ev, "start qemu"), strings.Index(ev, "start devd"); i < 0 || j < i || !strings.Contains(ev[i:j], "qmp-close qmp.sock") {
@@ -325,12 +329,20 @@ func TestRunSignalGracefulThenQuit(t *testing.T) {
 
 func TestRunCrashReturnsToMenu(t *testing.T) {
 	r := newRig(t, "")
+	// a qemu.log with a tail line, so the durable result file can carry the reason after cleanup
+	os.MkdirAll(r.run, 0o755)
+	os.WriteFile(filepath.Join(r.run, "qemu.log"), []byte("foo\nqemu: could not open disk\n"), 0o644)
 	r.onStart["devd"] = func(r *rig, s ProcSpec, p *fakeProc) { r.procs["qemu"].exit(errors.New("signal: segmentation fault")) }
 	if rc := r.e.Run(r.args()); rc != 1 {
 		t.Fatalf("crash must report rc=1, got %d", rc)
 	}
 	if strings.Contains(r.events(), "systemctl") || !strings.Contains(r.err.String(), "abnormally") {
 		t.Fatalf("on_crash default is the menu:\n%s\n%s", r.events(), r.err.String())
+	}
+	// the durable result file (ResultPath contract) records the failure + last log line
+	b, err := os.ReadFile(filepath.Join(r.run, "result"))
+	if err != nil || string(b) != "fail rc=1: qemu: could not open disk\n" {
+		t.Fatalf("result: %v %q", err, b)
 	}
 }
 
