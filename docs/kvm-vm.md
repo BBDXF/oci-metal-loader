@@ -124,8 +124,10 @@ without a VM.
   window) unless you set `hid: usb-host`.
 - **Policy `table`**: only the devices in the configured port table are forwarded. A port table present
   for the current machine (keyed by DMI machine id) implies `table` even if the policy says `all`.
-- **Opt-out under `all`**: a table entry with `optout: true` excludes that port while the policy stays
-  `all`.
+- **Opt-out under `all`**: `kvm.ports.excludes.<machine-id>` (config file) lists the host port paths
+  (sysfs USB paths such as `1-6`) never forwarded on that machine; the TUI assign wizard writes tables
+  only, so excludes is set in the config. (`optout: true` on a table entry opts that port out while a
+  table is in effect.)
 
 `omloader devd learn` lists the machine's physical USB connectors (HS+SS pairs) with what is plugged
 in; the TUI VM ports screen uses it for the assign wizard and writes the table to `boot.yaml`

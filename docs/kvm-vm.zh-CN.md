@@ -109,7 +109,9 @@ QEMU 存在之前不触碰任何 USB/evdev 节点。只读命令(`devd ports`、
   设备留在宿主(`window` = cage/libinput 喂给 QEMU 窗口),除非你设 `hid: usb-host`。
 - **策略 `table`**:只转发配置的端口表里列出的设备。当前机器(以 DMI 机器标识为键)有端口表时,
   即便策略写着 `all` 也按 `table` 处理。
-- **`all` 下的 opt-out**:`optout: true` 的端口表条目在策略仍为 `all` 时排除该端口。
+- **`all` 下的 opt-out**:配置文件 `kvm.ports.excludes.<machine-id>` 按机器列出永不转发的宿主端口路径
+  (sysfs USB 路径,如 `1-6`);TUI 分配向导只写端口表,所以 excludes 在配置文件里设。
+  (表内条目的 `optout: true` 在端口表生效时排除该端口。)
 
 `omloader devd learn` 列出机器的物理 USB 连接器(HS+SS 对)及其插入的设备;TUI 的 VM 端口屏用它做
 分配向导,把表写进 `boot.yaml` 的 `kvm.ports.tables.<machine-id>`。
