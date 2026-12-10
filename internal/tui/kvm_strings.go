@@ -15,6 +15,7 @@ type KVMStrings struct {
 	PortsHdr, PortsCols                                   string
 	LearnTitle, LearnWait, LearnFound, LearnNameField     string
 	LearnNameTitle, LearnSaved, LearnNoMachine, LearnFail string
+	LearnTableOnly                                        string
 	OptoutAsk, OptoutTableNote, RemoveAsk, Removed        string
 	StateEmpty, StateConn, StateExcl, StateOpt, StateOver string
 	NoteStopped, NoteFailed                               string
@@ -48,6 +49,7 @@ func englishKVM() KVMStrings {
 		LearnNameField: "Name", LearnNameTitle: "Name this port", LearnSaved: "Saved port %q (slot %d) to boot.yaml; used the next time a kvm-vm starts.",
 		LearnNoMachine: "No machine id (DMI product_uuid) or no config file: cannot save a port table.",
 		LearnFail:      "port detection failed",
+		LearnTableOnly: "Assign is for a port table only; policy all already forwards every port (opt out per port with o).",
 		OptoutAsk:      "Exclude this port from forwarding?", OptoutTableNote: "A port table is created: with a table only the listed ports are forwarded (policy table).",
 		RemoveAsk: "Remove this port from the table?", Removed: "Removed.",
 		StateEmpty: "empty", StateConn: "connected", StateExcl: "excluded", StateOpt: "opt-out", StateOver: "overflow",

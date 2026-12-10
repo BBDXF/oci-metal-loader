@@ -49,6 +49,13 @@ func validateKVMHost(k KVMHost, add addFn, enum enumFn) {
 	for m, t := range k.Ports.Tables {
 		validatePortTable("kvm.ports.tables."+m, t, add)
 	}
+	for m, ex := range k.Ports.Excludes {
+		for i, h := range ex {
+			if !kvmHostPortRe.MatchString(h) {
+				add("kvm.ports.excludes."+m, "entry %d: invalid host port %q (want a sysfs USB path such as 1-6 or 2-8.1)", i, h)
+			}
+		}
+	}
 	if k.Resources.VCPUs < 0 {
 		add("kvm.resources.vcpus", "must be >= 0 (0 = auto)")
 	}

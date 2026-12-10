@@ -67,6 +67,7 @@ type PortsView struct {
 	Policy    string // policy that applies on this machine: all | table
 	Rows      []PortRow
 	Table     []PortEntry
+	Excludes  []string // policy "all": host port paths opted out (never forwarded)
 	Notes     []string
 }
 
@@ -89,7 +90,8 @@ type KVMService interface {
 	Ports() (PortsView, error)
 	// PortsLearn starts `devd learn` (read-only uevent listener); the channel closes when ctx is cancelled or learn ends.
 	PortsLearn(ctx context.Context) (<-chan PortFound, error)
-	SavePorts(machineID string, entries []PortEntry) error
+	// SavePorts writes the machine's port policy: under "all" the exclude list, under "table" the port table.
+	SavePorts(machineID, policy string, entries []PortEntry, excludes []string) error
 }
 
 // ---- model ----
@@ -269,8 +271,8 @@ func (m *Model) portsKey(k Key, act string) {
 
 func (m *Model) canSave() bool { return m.ports != nil && m.ports.MachineID != "" }
 
-func (m *Model) savePorts(entries []PortEntry, okMsg string) {
-	if err := m.kvmSvc().SavePorts(m.ports.MachineID, entries); err != nil {
+func (m *Model) savePorts(entries []PortEntry, excludes []string, okMsg string) {
+	if err := m.kvmSvc().SavePorts(m.ports.MachineID, m.ports.Policy, entries, excludes); err != nil {
 		m.fail(err)
 		return
 	}
@@ -278,16 +280,43 @@ func (m *Model) savePorts(entries []PortEntry, okMsg string) {
 	m.say(okMsg)
 }
 
+// toggleOptout flips a port's forwarding: under policy "all" it toggles the exclude list, under "table" the opt-out flag.
 func (m *Model) toggleOptout(row PortRow) {
 	if !m.canSave() {
 		m.warn(L.KVM.LearnNoMachine)
 		return
 	}
+	if m.ports.Policy != "all" {
+		m.toggleTableOptout(row)
+		return
+	}
+	excludes := append([]string{}, m.ports.Excludes...)
+	already := rowExcluded(excludes, row.Paths)
+	if !already && row.Device != "" && row.AllFwd {
+		// opting out would stop forwarding a currently-attached device
+		lines := []string{L.KVM.OptoutAsk}
+		if row.Reason == "" {
+			lines = append(lines, "")
+		}
+		m.confirm(L.KVM.PortsTitle, true, lines, func() {
+			m.savePorts(nil, addExclude(excludes, row.Paths), "opt-out saved")
+		})
+		return
+	}
+	if already {
+		excludes = removeExclude(excludes, row.Paths)
+	} else {
+		excludes = addExclude(excludes, row.Paths)
+	}
+	m.savePorts(nil, excludes, "opt-out: "+fmt.Sprint(!already))
+}
+
+func (m *Model) toggleTableOptout(row PortRow) {
 	tbl := append([]PortEntry{}, m.ports.Table...)
 	for i := range tbl {
 		if samePorts(tbl[i].HostPorts, row.Paths) {
 			tbl[i].OptOut = !tbl[i].OptOut
-			m.savePorts(tbl, "opt-out: "+fmt.Sprint(tbl[i].OptOut))
+			m.savePorts(tbl, nil, "opt-out: "+fmt.Sprint(tbl[i].OptOut))
 			return
 		}
 	}
@@ -305,23 +334,72 @@ func (m *Model) toggleOptout(row PortRow) {
 		if name == "" {
 			name = "port " + row.ID
 		}
-		m.savePorts(append(tbl, PortEntry{Name: name, HostPorts: row.Paths, GuestSlot: slot, OptOut: true}), "opt-out saved")
+		m.savePorts(append(tbl, PortEntry{Name: name, HostPorts: row.Paths, GuestSlot: slot, OptOut: true}), nil, "opt-out saved")
 	})
 }
 
 func (m *Model) removeEntry(row PortRow) {
-	if !m.canSave() || !row.InTable {
+	if !m.canSave() {
 		return
 	}
+	if m.ports.Policy != "all" {
+		if !row.InTable {
+			return
+		}
+		m.confirm(L.KVM.PortsTitle, true, []string{L.KVM.RemoveAsk}, func() {
+			var tbl []PortEntry
+			for _, e := range m.ports.Table {
+				if !samePorts(e.HostPorts, row.Paths) {
+					tbl = append(tbl, e)
+				}
+			}
+			m.savePorts(tbl, nil, L.KVM.Removed)
+		})
+		return
+	}
+	// policy "all": remove the port from the exclude list (restore forwarding)
 	m.confirm(L.KVM.PortsTitle, true, []string{L.KVM.RemoveAsk}, func() {
-		var tbl []PortEntry
-		for _, e := range m.ports.Table {
-			if !samePorts(e.HostPorts, row.Paths) {
-				tbl = append(tbl, e)
+		m.savePorts(nil, removeExclude(append([]string{}, m.ports.Excludes...), row.Paths), L.KVM.Removed)
+	})
+}
+
+// rowExcluded reports whether any of the row's paths is in the exclude list.
+func rowExcluded(excludes, paths []string) bool {
+	for _, x := range excludes {
+		for _, p := range paths {
+			if x == p {
+				return true
 			}
 		}
-		m.savePorts(tbl, L.KVM.Removed)
-	})
+	}
+	return false
+}
+
+// addExclude appends each of paths not already excluded.
+func addExclude(excludes, paths []string) []string {
+	for _, p := range paths {
+		if !rowExcluded(excludes, []string{p}) {
+			excludes = append(excludes, p)
+		}
+	}
+	return excludes
+}
+
+// removeExclude drops every occurrence of each of paths.
+func removeExclude(excludes, paths []string) []string {
+	out := excludes[:0]
+	for _, x := range excludes {
+		drop := false
+		for _, p := range paths {
+			if x == p {
+				drop = true
+			}
+		}
+		if !drop {
+			out = append(out, x)
+		}
+	}
+	return out
 }
 
 func samePorts(a, b []string) bool {
@@ -351,10 +429,14 @@ func freeSlot(t []PortEntry) int {
 	return 0
 }
 
-// startLearn is the assign wizard: `devd learn` (read-only) runs until a device shows up or Esc is pressed.
+// startLearn is the assign wizard (table policy only): `devd learn` (read-only) runs until a device shows up or Esc is pressed.
 func (m *Model) startLearn() {
 	if !m.canSave() {
 		m.warn(L.KVM.LearnNoMachine)
+		return
+	}
+	if m.ports.Policy != "table" {
+		m.warn(L.KVM.LearnTableOnly)
 		return
 	}
 	if freeSlot(m.ports.Table) == 0 {
@@ -431,7 +513,7 @@ func (m *Model) nameFound(f PortFound) {
 			m.warn("no free guest slot")
 			return
 		}
-		m.savePorts(append(tbl, PortEntry{Name: name, HostPorts: f.Paths, GuestSlot: slot}), fmt.Sprintf(L.KVM.LearnSaved, name, slot))
+		m.savePorts(append(tbl, PortEntry{Name: name, HostPorts: f.Paths, GuestSlot: slot}), nil, fmt.Sprintf(L.KVM.LearnSaved, name, slot))
 	})
 	m.dlg.Replace = true
 }

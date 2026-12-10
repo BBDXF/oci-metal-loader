@@ -23,10 +23,11 @@ type Port struct {
 	Optout    bool     `json:"optout,omitempty"`
 }
 
-// Ports: Policy "all" (default, Table ignored) or "table".
+// Ports: Policy "all" (default, Table ignored, Excludes honoured) or "table".
 type Ports struct {
-	Policy string `json:"policy"`
-	Table  []Port `json:"table,omitempty"`
+	Policy   string   `json:"policy"`
+	Table    []Port   `json:"table,omitempty"`
+	Excludes []string `json:"excludes,omitempty"` // policy "all": host port paths never to forward (per-machine opt-outs)
 }
 
 // HID.Mode is "window", "evdev" or "usb-host" (already resolved; never "auto").

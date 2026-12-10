@@ -18,6 +18,7 @@ type kvmFake struct {
 	portErr error
 	found   chan PortFound
 	saved   [][]PortEntry
+	savedEx [][]string
 	addon   []bool
 }
 
@@ -37,9 +38,12 @@ func (f *kvmFake) PortsLearn(ctx context.Context) (<-chan PortFound, error) {
 	f.found = make(chan PortFound, 1)
 	return f.found, nil
 }
-func (f *kvmFake) SavePorts(mid string, e []PortEntry) error {
+func (f *kvmFake) SavePorts(mid, policy string, e []PortEntry, excludes []string) error {
 	f.saved = append(f.saved, append([]PortEntry{}, e...))
+	f.savedEx = append(f.savedEx, append([]string{}, excludes...))
+	f.ports.Policy = policy
 	f.ports.Table = e
+	f.ports.Excludes = excludes
 	return nil
 }
 
@@ -173,6 +177,7 @@ func TestPortsScreenStates(t *testing.T) {
 
 func TestPortsAssignWizardHappyPath(t *testing.T) {
 	m, f := newKVM(t)
+	f.ports.Policy = "table" // the assign wizard is table-policy only
 	m.Update(R('K'))
 	m.Update(R('p'))
 	m.Update(R('a'))
@@ -196,6 +201,7 @@ func TestPortsAssignWizardHappyPath(t *testing.T) {
 
 func TestPortsAssignWizardCancel(t *testing.T) {
 	m, f := newKVM(t)
+	f.ports.Policy = "table" // the assign wizard is table-policy only
 	m.Update(R('K'))
 	m.Update(R('p'))
 	m.Update(R('a'))
@@ -224,26 +230,40 @@ func TestPortsNoMachineIDAndOptout(t *testing.T) {
 	}
 	f.ports.MachineID = "MID-1"
 	m.Update(R('r'))
+	// under policy "all" (the newKVM default) `o` toggles the exclude list, not a table
 	m.Update(R('j')) // row 1-2 (empty)
 	m.Update(R('o'))
-	mustHave(t, m, "Exclude this port", "port table is created")
-	m.Update(R('y'))
-	if len(f.saved) != 1 || !f.saved[0][0].OptOut || f.saved[0][0].GuestSlot != 1 {
-		t.Fatalf("%v", f.saved)
+	if len(f.saved) != 1 || !containsStr(f.savedEx[0], "1-2") {
+		t.Fatalf("%v %v", f.saved, f.savedEx)
 	}
-	// toggle again on the (now listed) row flips without asking
-	f.ports.Rows[1].InTable = true
-	m.Update(R('r'))
-	m.Update(R('o'))
-	if len(f.saved) != 2 || f.saved[1][0].OptOut {
-		t.Fatalf("%v", f.saved)
-	}
-	// remove
+	// x removes from the exclude list
 	m.Update(R('x'))
 	m.Update(R('y'))
-	if len(f.saved) != 3 || len(f.saved[2]) != 0 {
-		t.Fatalf("%v", f.saved)
+	if len(f.saved) != 2 || len(f.savedEx[1]) != 0 {
+		t.Fatalf("%v %v", f.saved, f.savedEx)
 	}
+	// attached forwarding row: opting out asks first (stops forwarding)
+	f.ports.Rows = []PortRow{
+		{ID: "1-1", Paths: []string{"1-1", "2-1"}, Device: "USB Stick", State: "connected", AllFwd: true},
+	}
+	m.Update(R('r'))
+	m.Update(R('o')) // m.psel resets to 0 on reload
+	if len(f.saved) != 2 {
+		t.Fatalf("confirm must be shown before saving: %v", f.saved)
+	}
+	m.Update(R('y'))
+	if len(f.saved) != 3 || !containsStr(f.savedEx[2], "1-1") {
+		t.Fatalf("%v %v", f.saved, f.savedEx)
+	}
+}
+
+func containsStr(list []string, s string) bool {
+	for _, x := range list {
+		if x == s {
+			return true
+		}
+	}
+	return false
 }
 
 func TestPortsErrorAndNotice(t *testing.T) {

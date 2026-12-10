@@ -134,17 +134,21 @@ func TestKVMResolveHostRules(t *testing.T) {
 		ResolveExit(KVMImage{Exit: KVMExit{Action: "reboot"}}, host) != "reboot" || ResolveExit(KVMImage{}, KVMHost{}) != "poweroff" {
 		t.Fatal("exit")
 	}
-	if p, tb := ResolvePortsPolicy(KVMImage{}, host, "m1"); p != "table" || len(tb) != 1 {
+	if p, tb, _ := ResolvePortsPolicy(KVMImage{}, host, "m1"); p != "table" || len(tb) != 1 {
 		t.Fatal(p, tb)
 	}
-	if p, _ := ResolvePortsPolicy(KVMImage{}, host, "other"); p != "all" {
+	if p, _, ex := ResolvePortsPolicy(KVMImage{}, host, "other"); p != "all" || ex != nil {
+		t.Fatal(p, ex)
+	}
+	if p, _, _ := ResolvePortsPolicy(KVMImage{}, KVMHost{}, ""); p != "all" {
 		t.Fatal(p)
 	}
-	if p, _ := ResolvePortsPolicy(KVMImage{}, KVMHost{}, ""); p != "all" {
-		t.Fatal(p)
+	exHost := KVMHost{Ports: KVMHostPorts{Policy: "all", Excludes: map[string][]string{"m1": {"1-6", "2-8.1"}}}}
+	if p, _, ex := ResolvePortsPolicy(KVMImage{}, exHost, "m1"); p != "all" || len(ex) != 2 || ex[0] != "1-6" {
+		t.Fatal(p, ex)
 	}
 	img := KVMImage{Devices: KVMDevices{USB: KVMUSB{Ports: KVMPorts{Table: []KVMPortEntry{{Name: "x", HostPorts: []string{"1-1"}, GuestSlot: 2}}}}}}
-	if p, tb := ResolvePortsPolicy(img, host, "other"); p != "table" || tb[0].Name != "x" {
+	if p, tb, _ := ResolvePortsPolicy(img, host, "other"); p != "table" || tb[0].Name != "x" {
 		t.Fatal(p, tb)
 	}
 }

@@ -188,12 +188,14 @@ func (e *Env) BuildDevd(p *Prepared) devdcfg.Config {
 	if b, err := os.ReadFile(e.path("/sys/class/dmi/id/product_uuid")); err == nil {
 		mid = strings.TrimSpace(string(b))
 	}
-	policy, table := config.ResolvePortsPolicy(img, host, mid)
+	policy, table, excludes := config.ResolvePortsPolicy(img, host, mid)
 	c.Ports.Policy = policy
 	if policy == "table" {
 		for _, t := range table {
 			c.Ports.Table = append(c.Ports.Table, devdcfg.Port{Name: t.Name, HostPorts: t.HostPorts, GuestSlot: t.GuestSlot, Optout: t.OptOut})
 		}
+	} else {
+		c.Ports.Excludes = excludes
 	}
 	seen := map[string]bool{}
 	add := func(dst *[]string, path string) {

@@ -168,11 +168,22 @@ type planJSON struct {
 	} `json:"status"`
 }
 
-// mergePorts joins `devd ports --json` with `devd plan --json --policy all` and the port table of this machine.
-func mergePorts(ports []portJSON, plan planJSON, table []config.KVMPortEntry) tui.PortsView {
+// mergePorts joins `devd ports --json` with `devd plan --json --policy all` and the port table / exclude list of this machine.
+func mergePorts(ports []portJSON, plan planJSON, table []config.KVMPortEntry, excludes []string) tui.PortsView {
 	var v tui.PortsView
+	v.Excludes = excludes
 	for _, e := range table {
 		v.Table = append(v.Table, tui.PortEntry{Name: e.Name, HostPorts: e.HostPorts, GuestSlot: e.GuestSlot, OptOut: e.OptOut})
+	}
+	inEx := func(paths []string) bool {
+		for _, p := range paths {
+			for _, x := range excludes {
+				if p == x {
+					return true
+				}
+			}
+		}
+		return false
 	}
 	for _, p := range ports {
 		r := tui.PortRow{ID: p.ID, Paths: p.Paths, Pair: p.Pair, Unverified: p.Unverified, Depth: p.Depth, Device: p.Device, VIDPID: p.VIDPID, State: "empty"}
@@ -185,7 +196,8 @@ func mergePorts(ports []portJSON, plan planJSON, table []config.KVMPortEntry) tu
 				break
 			}
 		}
-		r.AllFwd = r.State != "excluded" && r.State != "optout"
+		r.OptOut = r.State == "optout" || inEx(p.Paths)
+		r.AllFwd = r.State != "excluded" && r.State != "optout" && !r.OptOut
 		for _, e := range table {
 			for _, h := range e.HostPorts {
 				for _, x := range p.Paths {
@@ -218,12 +230,14 @@ func (s *realSvc) Ports() (tui.PortsView, error) {
 	}
 	mid := machineID()
 	var table []config.KVMPortEntry
+	var excludes []string
 	policy := "all"
 	if c, err := s.cfg(); err == nil {
-		policy, table = config.ResolvePortsPolicy(config.KVMImage{}, c.KVM, mid)
+		policy, table, excludes = config.ResolvePortsPolicy(config.KVMImage{}, c.KVM, mid)
 	}
-	v := mergePorts(ports, plan, table)
+	v := mergePorts(ports, plan, table, excludes)
 	v.MachineID, v.Policy = mid, policy
+	v.Excludes = excludes
 	if s.cfgPath == "" {
 		v.MachineID = "" // no boot.yaml to write
 		v.Notes = append(v.Notes, "no config file (-c): the port table cannot be saved")
@@ -282,17 +296,21 @@ func (s *realSvc) PortsLearn(ctx context.Context) (<-chan tui.PortFound, error) 
 	return ch, nil
 }
 
-// SavePorts writes kvm.ports.tables.<machineID> into the global config file (-c), atomically (tmp + rename), keeping the
-// rest of the file (comments included).
-func (s *realSvc) SavePorts(mid string, entries []tui.PortEntry) error {
+// SavePorts writes this machine's port config into the global config file (-c), atomically (tmp + rename), keeping the
+// rest of the file (comments included). Under policy "all" it writes kvm.ports.excludes.<machineID> (the opt-out list);
+// under "table" it writes kvm.ports.tables.<machineID>.
+func (s *realSvc) SavePorts(mid, policy string, entries []tui.PortEntry, excludes []string) error {
 	if s.cfgPath == "" || mid == "" {
-		return fmt.Errorf("no config file or machine id: cannot save the port table")
+		return fmt.Errorf("no config file or machine id: cannot save the port config")
 	}
-	tbl := make([]config.KVMPortEntry, 0, len(entries))
-	for _, e := range entries {
-		tbl = append(tbl, config.KVMPortEntry{Name: e.Name, HostPorts: e.HostPorts, GuestSlot: e.GuestSlot, OptOut: e.OptOut})
+	if policy != "all" {
+		tbl := make([]config.KVMPortEntry, 0, len(entries))
+		for _, e := range entries {
+			tbl = append(tbl, config.KVMPortEntry{Name: e.Name, HostPorts: e.HostPorts, GuestSlot: e.GuestSlot, OptOut: e.OptOut})
+		}
+		return writePortConfig(s.cfgPath, mid, "tables", tbl)
 	}
-	return writePortTable(s.cfgPath, mid, tbl)
+	return writePortConfig(s.cfgPath, mid, "excludes", excludes)
 }
 
 func mapGet(n *yaml.Node, key string, create bool) *yaml.Node {
@@ -309,7 +327,7 @@ func mapGet(n *yaml.Node, key string, create bool) *yaml.Node {
 	return v
 }
 
-func writePortTable(path, mid string, tbl []config.KVMPortEntry) error {
+func writePortConfig(path, mid, key string, value any) error {
 	raw, err := os.ReadFile(path)
 	if err != nil && !os.IsNotExist(err) {
 		return err
@@ -327,21 +345,29 @@ func writePortTable(path, mid string, tbl []config.KVMPortEntry) error {
 	if root.Kind != yaml.MappingNode {
 		return fmt.Errorf("%s: top level must be a mapping", path)
 	}
-	tables := mapGet(mapGet(mapGet(root, "kvm", true), "ports", true), "tables", true)
-	if tables.Kind != yaml.MappingNode {
-		return fmt.Errorf("%s: kvm.ports.tables is not a mapping", path)
+	ports := mapGet(mapGet(root, "kvm", true), "ports", true)
+	byMid := mapGet(ports, key, true)
+	if byMid.Kind != yaml.MappingNode {
+		return fmt.Errorf("%s: kvm.ports.%s is not a mapping", path, key)
 	}
 	var seq yaml.Node
-	if err := seq.Encode(tbl); err != nil {
+	if err := seq.Encode(value); err != nil {
 		return err
 	}
-	if len(tbl) == 0 {
+	empty := false
+	switch v := value.(type) {
+	case []config.KVMPortEntry:
+		empty = len(v) == 0
+	case []string:
+		empty = len(v) == 0
+	}
+	if empty {
 		seq = yaml.Node{Kind: yaml.SequenceNode}
 	}
-	if old := mapGet(tables, mid, false); old != nil {
+	if old := mapGet(byMid, mid, false); old != nil {
 		*old = seq
 	} else {
-		tables.Content = append(tables.Content, &yaml.Node{Kind: yaml.ScalarNode, Value: mid}, &seq)
+		byMid.Content = append(byMid.Content, &yaml.Node{Kind: yaml.ScalarNode, Value: mid}, &seq)
 	}
 	var b strings.Builder
 	enc := yaml.NewEncoder(&b)

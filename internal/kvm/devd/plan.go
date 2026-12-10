@@ -153,6 +153,16 @@ func hardExcluded(ex Exclusions, path string) (string, bool) {
 	}
 }
 
+// inExcludes reports whether path is in the per-machine opt-out exclude list (policy "all").
+func inExcludes(excludes []string, path string) bool {
+	for _, x := range excludes {
+		if x == path {
+			return true
+		}
+	}
+	return false
+}
+
 // decideDevice: should device d on path be forwarded, and how?
 func decideDevice(cfg *devdcfg.Config, d *Device, path string, conn []string, ex Exclusions, table bool) (forward bool, via, reason string) {
 	act := firstException(cfg, d, path, conn)
@@ -286,6 +296,15 @@ func judge(cfg *devdcfg.Config, t *Topology, ex Exclusions, plan *Plan, pp *Port
 		if d := deviceOn(t, path); d != nil && ex[path] == ReasonMounted && !table && firstException(cfg, d, path, conn) != "vm" {
 			pp.State, pp.Reason = StateExcluded, ReasonMounted
 			return
+		}
+	}
+	// policy "all": an explicitly opted-out port (per-machine exclude list) never forwards
+	if !table {
+		for _, path := range conn {
+			if inExcludes(cfg.Ports.Excludes, path) {
+				pp.State, pp.Reason = StateOptout, "optout"
+				return
+			}
 		}
 	}
 	pp.State = StateEmpty

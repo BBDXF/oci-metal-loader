@@ -72,6 +72,27 @@ func TestPolicyAllDefaults(t *testing.T) {
 	}
 }
 
+// TestPolicyAllExclude: under policy "all" an explicitly opted-out port (exclude list) is not forwarded.
+func TestPolicyAllExclude(t *testing.T) {
+	p, _ := planFor(t, cfgFor(func(c *devdcfg.Config) {
+		c.Ports.Excludes = []string{"1-7", "2-11"} // the composite keyboard+reader pair
+	}))
+	pp := port(p, "1-7")
+	if pp == nil || pp.State != StateOptout || pp.Reason != "optout" || pp.Paths[0].Want {
+		t.Fatalf("excluded port: %+v", pp)
+	}
+	for _, x := range p.Candidates() {
+		if x.Path == "1-7" || x.Path == "2-11" {
+			t.Fatalf("excluded path still a candidate: %+v", x)
+		}
+	}
+	// an excluded empty port reports optout too
+	p2, _ := planFor(t, cfgFor(func(c *devdcfg.Config) { c.Ports.Excludes = []string{"1-1"} }))
+	if pp := port(p2, "1-1"); pp == nil || pp.State != StateOptout {
+		t.Fatalf("empty excluded port: %+v", pp)
+	}
+}
+
 func TestPolicyHIDModes(t *testing.T) {
 	p, _ := planFor(t, cfgFor(func(c *devdcfg.Config) { c.HID.Mode = "evdev"; c.Exclude.EvdevKeep = []string{"event6"} }))
 	got := map[string]bool{}

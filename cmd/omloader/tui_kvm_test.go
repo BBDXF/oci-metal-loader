@@ -56,7 +56,7 @@ func TestMergePorts(t *testing.T) {
 		Reason    string   `json:"reason"`
 		HostPorts []string `json:"hostports"`
 	}{ID: "1-1", State: "excluded", Reason: "boot"})
-	v := mergePorts(ports, plan, []config.KVMPortEntry{{Name: "front", HostPorts: []string{"1-2", "2-2"}, GuestSlot: 1}})
+	v := mergePorts(ports, plan, []config.KVMPortEntry{{Name: "front", HostPorts: []string{"1-2", "2-2"}, GuestSlot: 1}}, nil)
 	if v.Rows[0].AllFwd || v.Rows[0].State != "excluded" || v.Rows[0].Reason != "boot" {
 		t.Fatalf("boot stick: %+v", v.Rows[0])
 	}
@@ -66,13 +66,18 @@ func TestMergePorts(t *testing.T) {
 	if !v.Rows[2].AllFwd || v.Rows[2].TableFwd || v.Rows[2].State != "empty" {
 		t.Fatalf("%+v", v.Rows[2])
 	}
+	// policy "all": an excluded path is an opt-out (row.OptOut, AllFwd off)
+	v = mergePorts(ports, plan, nil, []string{"1-2", "2-2"})
+	if !v.Rows[1].OptOut || v.Rows[1].AllFwd {
+		t.Fatalf("excluded path: %+v", v.Rows[1])
+	}
 }
 
 func TestWritePortTableKeepsFileAndIsAtomic(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "boot.yaml")
 	os.WriteFile(p, []byte("# my config\nboot:\n  timeout: 7  # keep\n"), 0o600)
 	tbl := []config.KVMPortEntry{{Name: "front", HostPorts: []string{"1-6", "2-6"}, GuestSlot: 1}}
-	if err := writePortTable(p, "MID-1", tbl); err != nil {
+	if err := writePortConfig(p, "MID-1", "tables", tbl); err != nil {
 		t.Fatal(err)
 	}
 	b, _ := os.ReadFile(p)
@@ -92,10 +97,10 @@ func TestWritePortTableKeepsFileAndIsAtomic(t *testing.T) {
 		t.Fatal("tmp left behind")
 	}
 	// second machine + replace: other tables stay
-	if err := writePortTable(p, "MID-2", tbl); err != nil {
+	if err := writePortConfig(p, "MID-2", "tables", tbl); err != nil {
 		t.Fatal(err)
 	}
-	if err := writePortTable(p, "MID-1", nil); err != nil {
+	if err := writePortConfig(p, "MID-1", "tables", nil); err != nil {
 		t.Fatal(err)
 	}
 	r, err = config.Load(p, "")
@@ -104,8 +109,17 @@ func TestWritePortTableKeepsFileAndIsAtomic(t *testing.T) {
 	}
 	// new file
 	n := filepath.Join(t.TempDir(), "new.yaml")
-	if err := writePortTable(n, "M", tbl); err != nil {
+	if err := writePortConfig(n, "M", "tables", tbl); err != nil {
 		t.Fatal(err)
+	}
+	// excludes round-trips under the same writer
+	ex := filepath.Join(t.TempDir(), "ex.yaml")
+	if err := writePortConfig(ex, "M1", "excludes", []string{"1-6", "2-8.1"}); err != nil {
+		t.Fatal(err)
+	}
+	r, err = config.Load(ex, "")
+	if err != nil || len(r.Config.KVM.Ports.Excludes["M1"]) != 2 || r.Config.KVM.Ports.Excludes["M1"][0] != "1-6" {
+		t.Fatalf("%v %+v", err, r.Config.KVM.Ports.Excludes)
 	}
 }
 

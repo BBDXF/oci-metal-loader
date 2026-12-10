@@ -234,9 +234,11 @@ type KVMHostExit struct {
 
 // KVMHostPorts: policy default and per-machine port tables keyed by machine id (DMI product_uuid, else
 // board_serial/product_name — the id scheme is owned by devd). A table present for the current machine wins over Policy.
+// Under policy "all" the Excludes list (machine-id -> host port paths) opts ports out of forwarding.
 type KVMHostPorts struct {
-	Policy string                    `yaml:"policy" json:"policy"` // all|table
-	Tables map[string][]KVMPortEntry `yaml:"tables" json:"tables"`
+	Policy   string                    `yaml:"policy" json:"policy"` // all|table
+	Tables   map[string][]KVMPortEntry `yaml:"tables" json:"tables"`
+	Excludes map[string][]string       `yaml:"excludes" json:"excludes"` // policy "all": host port paths to never forward
 }
 
 type KVMHostRes struct {
@@ -362,18 +364,23 @@ func ResolveExit(img KVMImage, host KVMHost) string {
 }
 
 // ResolvePortsPolicy applies the plan §4.0 rule: a port table (image, else host table for machineID) means "table";
-// otherwise the image policy, else the host policy, else "all". The returned table is the one that applies.
-func ResolvePortsPolicy(img KVMImage, host KVMHost, machineID string) (string, []KVMPortEntry) {
+// otherwise the image policy, else the host policy, else "all". It returns the policy that applies, the table (only
+// when policy is "table") and the per-machine opt-out exclude list (host.Ports.Excludes[machineID], honoured under "all").
+func ResolvePortsPolicy(img KVMImage, host KVMHost, machineID string) (string, []KVMPortEntry, []string) {
 	if t := img.Devices.USB.Ports.Table; len(t) > 0 {
-		return "table", t
+		return "table", t, nil
 	}
 	if t := host.Ports.Tables[machineID]; machineID != "" && len(t) > 0 {
-		return "table", t
+		return "table", t, nil
 	}
 	for _, p := range []string{img.Devices.USB.Ports.Policy, host.Ports.Policy} {
 		if p != "" {
-			return p, nil
+			var ex []string
+			if p == "all" && machineID != "" {
+				ex = host.Ports.Excludes[machineID]
+			}
+			return p, nil, ex
 		}
 	}
-	return "all", nil
+	return "all", nil, host.Ports.Excludes[machineID]
 }
