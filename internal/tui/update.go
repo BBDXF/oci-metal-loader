@@ -21,6 +21,13 @@ func (m *Model) Update(k Key) {
 		m.helpKey(k)
 		return
 	}
+	if m.learn != nil { // assign wizard waits for a device: only Esc / Ctrl+C
+		if k.Name == "esc" || k.Name == "ctrl-c" {
+			m.stopLearn()
+			m.say(L.Cancelled)
+		}
+		return
+	}
 	if m.dlg != nil {
 		m.dialogKey(k)
 		return
@@ -48,6 +55,11 @@ func (m *Model) Update(k Key) {
 		case '1', '2', '3', '4', '5':
 			m.gotoTab(Screen(k.Rune - '1'))
 			return
+		case 'K':
+			if m.Screen == ScrImages || m.Screen == ScrDetail {
+				m.openKVM()
+				return
+			}
 		case 'P':
 			m.powerMenu()
 			return
@@ -58,7 +70,7 @@ func (m *Model) Update(k Key) {
 	}
 	if act == "next" || act == "prev" {
 		t := int(m.Screen)
-		if m.Screen == ScrDetail {
+		if m.Screen >= ScrDetail {
 			t = 0
 		}
 		d := 1
@@ -81,6 +93,10 @@ func (m *Model) Update(k Key) {
 		m.netKey(k, act)
 	case ScrSettings:
 		m.settingsKey(k, act)
+	case ScrKVM:
+		m.kvmKey(k, act)
+	case ScrPorts:
+		m.portsKey(k, act)
 	}
 }
 

@@ -16,6 +16,7 @@ import (
 	"omloader/internal/baseinfo"
 	"omloader/internal/boot"
 	"omloader/internal/config"
+	"omloader/internal/kvm"
 	"omloader/internal/simplestreams"
 	"omloader/internal/snapmgr"
 	"omloader/internal/tui"
@@ -60,7 +61,8 @@ func runTUI(args []string, out, errw io.Writer) int {
 	os.Setenv("DM_DISABLE_UDEV", "1")
 	th := tui.EnvTheme(*ascii)
 	ramShown := false
-	armed := true // the automatic boot countdown only runs in the first TUI session (never again after a failed boot)
+	notice, noticeWarn := "", false // result line of the kvm-vm that just ran, shown on the first frame
+	armed := true                   // the automatic boot countdown only runs in the first TUI session (never again after a failed boot)
 	for {
 		m := tui.New(svc, th)
 		m.Km.Override(os.Getenv("OMLOADER_TUI_KEYS"))
@@ -70,6 +72,10 @@ func runTUI(args []string, out, errw io.Writer) int {
 			claimAutoBoot()
 		}
 		armed = false
+		if notice != "" {
+			m.Notice(notice, noticeWarn)
+			notice = ""
+		}
 		if !ramShown && !m.AutoBootActive() && !m.AutoBootArmed() {
 			_, creating := os.Stat("/run/omloader/store-create.lock")
 			ramShown = m.ShowRAMNotice(creating == nil)
@@ -93,6 +99,9 @@ func runTUI(args []string, out, errw io.Writer) int {
 		case tui.ResBoot:
 			pof := applyBootFlags(strings.Fields(res.Boot.Flags))
 			rc := tuiBoot(svc, res.Boot, out, errw)
+			if isKVMImage(svc, res.Boot.Image) {
+				notice, noticeWarn = kvmExitNote(res.Boot.Image, rc, kvm.RunRoot)
+			}
 			if rc == 0 && !isKVMImage(svc, res.Boot.Image) {
 				return 0 // kexec / switch-root handoff: this process is done
 			}
@@ -170,6 +179,8 @@ func isKVMImage(s *realSvc, image string) bool {
 type realSvc struct {
 	cfgPath, imagesRoot, snapRoot, dataRoot string
 	env                                     map[string]string
+	exec                                    func(ctx context.Context, args ...string) ([]byte, error) // tests: replaces running this binary (tui_kvm.go)
+	learnReader                             func(ctx context.Context) io.Reader                       // tests: stands in for `devd learn`
 }
 
 func (s *realSvc) cfg() (*config.Config, error) { return loadCfg(s.cfgPath) }
@@ -258,6 +269,10 @@ func (s *realSvc) Images() ([]tui.ImageInfo, error) {
 			if fi, err := os.Stat(b); err == nil {
 				im.Size = fi.Size()
 			}
+		}
+		if res.Image.Type == config.TypeKVMVM {
+			k := res.Image.KVMOrDefault().Resolved()
+			im.Profile, im.Firmware = k.Profile, k.Firmware
 		}
 		if res.Image.Type == "oci" {
 			im.Type = "oci (exp.)"

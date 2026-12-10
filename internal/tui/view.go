@@ -71,6 +71,10 @@ func (m *Model) View() *Canvas {
 			m.drawImages(c)
 		case ScrDetail:
 			m.drawDetail(c)
+		case ScrKVM:
+			m.drawKVM(c)
+		case ScrPorts:
+			m.drawPorts(c)
 		case ScrPull:
 			m.drawPull(c)
 		case ScrStorage:
@@ -124,7 +128,14 @@ func (m *Model) hint() string {
 		}
 		return L.HintOpRun
 	}
+	if m.learn != nil {
+		return L.KVM.HintLearn
+	}
 	switch m.Screen {
+	case ScrKVM:
+		return L.KVM.HintKVM
+	case ScrPorts:
+		return L.KVM.HintPorts
 	case ScrDetail:
 		return L.HintDetail
 	case ScrPull:
@@ -139,6 +150,9 @@ func (m *Model) hint() string {
 	case ScrSettings:
 		return L.HintSettings
 	}
+	if m.Screen == ScrImages && len(m.images) > 0 && m.isel < len(m.images) && isKVM(m.images[m.isel]) && m.kvmSvc() != nil {
+		return L.KVM.HintImages
+	}
 	return L.HintImages
 }
 
@@ -148,7 +162,7 @@ func (m *Model) drawTabs(c *Canvas) {
 	c.Put(x, 0, L.AppName, StTitle)
 	x += len(L.AppName) + 2
 	cur := int(m.Screen)
-	if m.Screen == ScrDetail {
+	if m.Screen >= ScrDetail {
 		cur = 0
 	}
 	for i, t := range L.Tabs {
@@ -274,14 +288,37 @@ func (m *Model) drawImages(c *Canvas) {
 		cell := func(t string, wd int, st Style) seg { return seg{pad(t, wd) + " ", st} }
 		_ = x
 		m.putSegs(c, 0, y, w-1, []seg{
-			cell(trunc(im.Name, nw), nw, StBase), cell(im.Type, 13, StNormal), cell(human(im.Size), 9, StFaint), cell(base, 8, bst),
+			cell(trunc(im.Name, nw), nw, StBase), cell(typeLabel(im), 13, typeStyle(im)), cell(human(im.Size), 9, StFaint), cell(base, 8, bst),
 			cell(fmt.Sprint(im.Snaps), 5, StNormal), cell(trunc(cur, 12), 12, StCur), {used, StFaint},
 		}, sel)
 	}
 	m.drawScroll(c, w-1, 2, vis, len(m.images), m.itop)
 	if im := m.images[m.isel]; im.Err != "" {
 		c.Put(1, m.H-3, trunc(im.Err, w-2), StErr)
+	} else if isKVM(im) {
+		c.Put(1, m.H-3, trunc(fmt.Sprintf(L.KVM.ImgLine, orDash(im.Profile), orDash(im.Firmware), human(im.Size)), w-2), StCur)
 	}
+}
+
+func typeLabel(im ImageInfo) string {
+	if isKVM(im) {
+		return L.KVM.MarkVM + " " + im.Type
+	}
+	return im.Type
+}
+
+func typeStyle(im ImageInfo) Style {
+	if isKVM(im) {
+		return StCur
+	}
+	return StNormal
+}
+
+func orDash(s string) string {
+	if s == "" {
+		return "-"
+	}
+	return s
 }
 
 func (m *Model) drawDetail(c *Canvas) {
@@ -681,6 +718,8 @@ func (m *Model) helpRows() []seg {
 	switch {
 	case m.op != nil:
 		cur = 4
+	case m.Screen == ScrKVM || m.Screen == ScrPorts:
+		cur = len(L.HelpPages) - 1
 	case m.Screen == ScrDetail:
 		cur = 2
 	case m.Screen == ScrPull:

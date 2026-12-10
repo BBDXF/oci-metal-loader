@@ -192,7 +192,15 @@ func (m *Model) imageMenu() {
 	}
 	img := m.images[m.isel].Name
 	items := []string{L.MenuBootCurrent, L.MenuBootThrow, L.MenuOpenTree, L.MenuPreview, L.MenuBootBB, L.Cancel}
+	if isKVM(m.images[m.isel]) && m.kvmSvc() != nil { // no busybox shell for a VM; the KVM screen instead
+		items = []string{L.MenuBootCurrent, L.MenuBootThrow, L.MenuOpenTree, L.MenuPreview, L.KVM.MenuKVM, L.Cancel}
+	}
+	kvm := items[4] == L.KVM.MenuKVM
 	m.menu(img, items, func(i int) {
+		if i == 4 && kvm {
+			m.openKVM()
+			return
+		}
 		switch i {
 		case 0:
 			m.bootNow(img, "current", false)
@@ -239,7 +247,9 @@ func (m *Model) rowMenu(row TreeRow) {
 	}
 	add(L.MenuPrune, m.pruneMenu)
 	add(L.MenuVerify, m.verifyMenu)
-	add(L.MenuBootBB, func() { m.bootBB(m.image, "current") })
+	if m.imageType(m.image) != "kvm-vm" { // a VM has no busybox console shell
+		add(L.MenuBootBB, func() { m.bootBB(m.image, "current") })
+	}
 	add(L.MenuDetails, func() { m.message(L.MenuDetails, false, m.detailsText(row)...) })
 	var items []string
 	for _, a := range acts {
