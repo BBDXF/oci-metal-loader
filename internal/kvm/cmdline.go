@@ -81,6 +81,11 @@ func CageEnv(runtimeDir string) []string {
 		"WLR_XWAYLAND=/bin/true",     // cage aborts when it cannot find Xwayland; the add-on ships none (lazy, only started for X clients: never)
 		"SDL_VIDEODRIVER=wayland",    // SDL talks to cage; never kmsdrm/x11
 		"SDL_RENDER_DRIVER=software", // SDL2 software renderer (no GL/GLES)
+		// SDL's window-framebuffer path otherwise tries an OpenGL renderer, which recreates the Wayland window as GL and hangs/segfaults
+		// (Wayland_DestroyWindow, found by e2e-kvm) when there is no EGL/Mesa
+		"SDL_FRAMEBUFFER_ACCELERATION=0",
+		// libdecor without a plugin (none shipped) makes SDL's Wayland ShowWindow wait forever for a configure; cage needs no client decorations
+		"SDL_VIDEO_WAYLAND_ALLOW_LIBDECOR=0",
 	}
 }
 
