@@ -190,7 +190,7 @@ if grep -q 'E2EKVM:GUEST_UPSB' $L && sect sb_args | grep -q 'smm=on' && sect sb_
   pass "(10) secure boot: q35 smm=on + cfi.pflash01 secure=on and the guest booted"
 else fail "(10) secure boot: $(sect sb_args | tr '\n' '|' | cut -c1-300)"; fi
 sect sb_args | grep -q 'OVMF_CODE_4M.secboot.fd' && pass "(10) unit0 pflash is the secboot OVMF code" || note "(10) unit0 pflash file: $(sect sb_args | grep -o 'file=[^ ]*' | head -1)"
-if [ -n "$(sect sb_nvram_seed | awk '{print $1}' | head -1)" ] && [ "$(sect sb_nvram_seed | awk '{print $1}' | head -1)" = "$(sect sb_templates | awk '/ms\.fd/{print $1}' | head -1)" ]; then
+if [ -n "$(sect sb_nvram_seed | grep -E '^[0-9a-f]{64}' | awk '{print $1}' | head -1)" ] && [ "$(sect sb_nvram_seed | grep -E '^[0-9a-f]{64}' | awk '{print $1}' | head -1)" = "$(sect sb_templates | grep -E '^[0-9a-f]{64}' | grep ms | awk '{print $1}' | head -1)" ]; then
   pass "(10) NVRAM seeded from the ms template (fresh state sha256 == OVMF_VARS_4M.ms.fd)"
 else note "(10) NVRAM seed sha: '$(sect sb_nvram_seed | head -1)' vs template '$(sect sb_templates | grep ms | head -1)'"; fi
 grep -q 'E2EKVM:RUNSB_DONE' $L && pass "(10) SB run: SIGTERM -> clean exit (rc=$(grep -o 'RUNSB_DONE rc=[0-9]*' $L | cut -d= -f2))" || note "(10) SB run stop: $(grep -E 'E2EKVM:RUNSB' $L | tr '\n' ' ')"
