@@ -2,11 +2,12 @@
 # Run ON THE REMOTE. ONE end-to-end pass of the kvm-vm MVP: the loader boots in an OUTER qemu (nested KVM when the host allows it,
 # virtual VGA = /dev/dri/card0, xHCI with usb-kbd + usb-storage devices, the boot stick itself on that xHCI), the kvm.sqfs add-on is attached,
 # and `omloader kvm run` launches a tiny direct-kernel guest (kvm.debug.*, uefi + NVRAM) under cage/pixman/SDL on the outer VGA. The hook
-# (test/kvm/hook.sh, inside the loader) and this harness (outer QMP: screendump, device_add/del, system_powerdown) talk through
-# E2EKVM:<MARK> lines of the serial log. See docs/kvm-vm-dev.md ("e2e-kvm").
+# (test/kvm/hook.sh, inside the loader) and this harness (outer QMP: screendump, device_add/del, system_powerdown, sendkey) talk through
+# E2EKVM:<MARK> lines of the serial log. Five inner runs: exit-tui (+hotplug+power), revert, secure boot, hotkey force-stop, exit-poweroff;
+# the guest also exercises a virtiofs share and the raw-squashfs base (O_DIRECT fallback). See docs/kvm-vm-dev.md ("e2e-kvm").
 # Needs out/omloader.iso, out/kvm.sqfs (make kvm-addon-remote), out/fixture-{vmlinuz,initrd.img} (make fixture), a static busybox, nested KVM
 # for speed (falls back to TCG for the OUTER vm only if kvm is missing: the inner guest then also runs TCG, much slower).
-# Env: SKIP_PAYLOAD=1 reuse out/omloader-payload.cpio.gz (default: rebuild it from bin/omloader + build/payload/rootfs)  TIMEOUT=outer vm limit (default 420)
+# Env: SKIP_PAYLOAD=1 reuse out/omloader-payload.cpio.gz (default: rebuild it from bin/omloader + build/payload/rootfs)  TIMEOUT=outer vm limit (default 900: five inner runs)
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"; O=$ROOT/out; W=$ROOT/work/kvme; T=$ROOT/test
 FAIL=0; T0=$(date +%s)
 pass() { echo "PASS: $*"; }; fail() { echo "FAIL: $*"; FAIL=1; }
@@ -28,13 +29,17 @@ G=$O/kvm-guest
 rm -rf $W/stage $W/stage2; mkdir -p $W/stage/omloader/addons $W/stage/omloader/images/kvmt $W/stage2/snapshots
 cp $O/kvm.sqfs $W/stage/omloader/addons/kvm.sqfs
 I=$W/stage/omloader/images/kvmt
-cp --sparse=always $G/base.raw $G/vmlinuz $G/initrd.img $I/
-SHA=$(sha256sum $I/base.raw | cut -d' ' -f1)
+cp --sparse=always $G/vmlinuz $G/initrd.img $I/
+# raw-squashfs base: the 64M guest disk packed as base.raw.sqfs (inner file must be named base.raw)
+mksquashfs $G/base.raw $I/base.raw.sqfs -noappend -quiet -no-xattrs -comp zstd
+RS=$(stat -c %s $G/base.raw)
+SHA=$(sha256sum $I/base.raw.sqfs | cut -d' ' -f1)
 cat > $I/image.yaml <<EOT
 name: kvmt
 type: kvm-vm
-format: raw
-base: base.raw
+format: raw-squashfs
+base: base.raw.sqfs
+raw_size: $RS
 sha256: $SHA
 snapshots: {mode: dm-snapshot}
 kvm:
@@ -44,6 +49,7 @@ kvm:
   resources: {vcpus: 2}
   display: {mode: local}
   exit: {action: tui}
+  shares: {folder: {enabled: true}}
   debug: {kernel: vmlinuz, initrd: initrd.img, append: "console=tty0 console=ttyS0,115200 panic=-1"}
 EOT
 printf 'kvm:\n  enabled: true\n  debug_vnc: {enabled: true}\n' > $W/stage/omloader/boot.yaml
@@ -66,7 +72,7 @@ echo "nested KVM on this host: $NESTED"
 Q=$W/outer.sock
 EXTRA_ARGS="-drive if=none,id=pre1,file=$W/pre1.img,format=raw -device usb-storage,bus=oxhci.0,drive=pre1,serial=PRE1,id=pre1dev -device usb-kbd,bus=oxhci.0,id=okbd -drive if=none,id=hp1,file=$W/hp1.img,format=raw"
 t_start=$(date +%s)
-( DISK=$D DISK2=$W/hk.img BUS=usb MEM=3G SMP=4 QMP=$Q QEMU_EXTRA="$EXTRA_ARGS" EXTRA="omloader.hook=1" LOG=$W/loader.log TIMEOUT=${TIMEOUT:-420} $T/run-kvm.sh > $W/outer.run 2>&1; echo $? > $W/outer.rc ) &
+( DISK=$D DISK2=$W/hk.img BUS=usb MEM=3G SMP=4 QMP=$Q QEMU_EXTRA="$EXTRA_ARGS" EXTRA="omloader.hook=1" LOG=$W/loader.log TIMEOUT=${TIMEOUT:-900} $T/run-kvm.sh > $W/outer.run 2>&1; echo $? > $W/outer.rc ) &
 clean() { [ -f $W/loader.log ] || return 1; tr -d '\r' < $W/loader.log | sed 's/\x1b\[[0-9;?]*[a-zA-Z]//g' > $W/loader.clean; }
 mark() { clean; grep -qE "E2EKVM:($1)" $W/loader.clean; }
 waitmark() { # name timeout
@@ -94,9 +100,15 @@ step "outer ACPI power button (system_powerdown) while the inner VM runs"
 waitmark "POWER_READY|RUN1_DONE" 60
 qc cmd system_powerdown | head -c 200; echo
 waitmark "RUN1_DONE|RUN1_TIMEOUT" 110
-step "run 2 / run 3"
+step "run 2 (revert) / run SB (secure boot) / run HK (hotkey) / run 3 (poweroff)"
+waitmark "RUN2_DONE|RUN2_TIMEOUT" 220
+waitmark "RUNSB_DONE|RUNSB_TIMEOUT" 180
+waitmark "HOTKEY_READY|RUNHK_TIMEOUT" 220
+step "inject ctrl+alt+shift+f12 through the outer QMP (sendkey)"
+qc hmp 'sendkey ctrl-alt-shift-f12' | head -c 200; echo
+waitmark "RUNHK_DONE|RUNHK_FORCED|RUNHK_STILL_ALIVE|RUNHK_TIMEOUT" 140
 waitmark "RUN3_STOPPING|GUEST_UP3_TIMEOUT" 400
-for i in $(seq 1 120); do [ -f $W/outer.rc ] && break; sleep 1; done
+for i in $(seq 1 180); do [ -f $W/outer.rc ] && break; sleep 1; done
 [ -f $W/outer.rc ] && OUTERRC=$(cat $W/outer.rc) || OUTERRC=running
 t_end=$(date +%s)
 clean
@@ -168,6 +180,33 @@ grep -q 'stamp written' $W/loader.clean && pass "(7) first boot verified sha256 
 sect r2_post | grep -q NONE && pass "(8) run 2: no leftovers" || fail "(8) run 2 leftovers: $(sect r2_post | tr '\n' ' ')"
 # exit action poweroff (run 3): the outer vm must power off by itself
 if grep -q 'E2EKVM:GUEST_UP3' $L && [ "$OUTERRC" != running ] && ! grep -q 'RUN3_STILL_ALIVE' $L; then pass "(6) exit action poweroff: launcher ended the run and the outer machine powered off (rc=$OUTERRC)"; else fail "(6) exit action poweroff: outer rc=$OUTERRC $(grep -E 'E2EKVM:(GUEST_UP3|RUN3)' $L | tr '\n' ' ')"; fi
+# (9) virtiofs share (image.yaml kvm.shares.folder: guest mounts tag hostshare, reads share-probe, writes guest-write)
+if sect r1_share | grep -q 'OMLKVM_SHARE_PROBE OMLSHARE-PROBE-OK' && sect r1_share | grep -q 'OMLKVM_SHARE_WRITE=1'; then
+  pass "(9) virtiofs share: guest read share-probe, wrote guest-write back, unmounted cleanly"
+else fail "(9) virtiofs share: $(sect r1_share | tr '\n' '|' | cut -c1-400)"; fi
+if sect r1_share | grep -q 'warning: virtiofsd'; then note "(9) virtiofsd: chroot sandbox failed -> retried with sandbox=none (warning seen in run1.out)"; else note "(9) virtiofsd: chroot sandbox worked (no fallback warning)"; fi
+# (10) secure boot run (OVMF_CODE secboot + smm=on + cfi.pflash01 secure=on + ms-template NVRAM seed)
+if grep -q 'E2EKVM:GUEST_UPSB' $L && sect sb_args | grep -q 'smm=on' && sect sb_args | grep -q 'cfi.pflash01,property=secure,value=on'; then
+  pass "(10) secure boot: q35 smm=on + cfi.pflash01 secure=on and the guest booted"
+else fail "(10) secure boot: $(sect sb_args | tr '\n' '|' | cut -c1-300)"; fi
+sect sb_args | grep -q 'OVMF_CODE_4M.secboot.fd' && pass "(10) unit0 pflash is the secboot OVMF code" || note "(10) unit0 pflash file: $(sect sb_args | grep -o 'file=[^ ]*' | head -1)"
+if [ -n "$(sect sb_nvram_seed | awk '{print $1}' | head -1)" ] && [ "$(sect sb_nvram_seed | awk '{print $1}' | head -1)" = "$(sect sb_templates | awk '/ms\.fd/{print $1}' | head -1)" ]; then
+  pass "(10) NVRAM seeded from the ms template (fresh state sha256 == OVMF_VARS_4M.ms.fd)"
+else note "(10) NVRAM seed sha: '$(sect sb_nvram_seed | head -1)' vs template '$(sect sb_templates | grep ms | head -1)'"; fi
+grep -q 'E2EKVM:RUNSB_DONE' $L && pass "(10) SB run: SIGTERM -> clean exit (rc=$(grep -o 'RUNSB_DONE rc=[0-9]*' $L | cut -d= -f2))" || note "(10) SB run stop: $(grep -E 'E2EKVM:RUNSB' $L | tr '\n' ' ')"
+sect sb_post | grep -qx NONE && sect sb_post | grep -qx NO_DM && pass "(10) SB run: no leftovers" || note "(10) SB leftovers: $(sect sb_post | tr '\n' '|' | cut -c1-200)"
+# (11) evdev hotkey force-stop (outer QMP sendkey ctrl+alt+shift+f12 -> devd ComboTracker -> QMP quit)
+if sect r_hk_devd_log | grep -qi 'force_stop hotkey'; then pass "(11) hotkey: devd saw ctrl+alt+shift+f12 on the outer keyboard and quit the inner QEMU"; else fail "(11) hotkey: devd.log: $(sect r_hk_devd_log | tr '\n' '|' | cut -c1-300)"; fi
+grep -qE 'E2EKVM:RUNHK_DONE' $L && pass "(11) hotkey stop: $(grep -o 'RUNHK_DONE rc=[0-9]*' $L | head -1)" || note "(11) hotkey stop: $(grep -E 'E2EKVM:RUNHK' $L | tr '\n' ' ')"
+sect pre_input | grep -qi 'AT Keyboard' && pass "(11) outer VM exposes keyboard event nodes for devd ($(sect pre_input | grep -cE 'event[0-9]+') lines in /dev/input)" || note "(11) pre_input: $(sect pre_input | tr '\n' '|' | cut -c1-200)"
+# (12) direct-io on the raw-squashfs base (losetup --direct-io=on on a squashfs-inner file -> EINVAL; AssembleStack retries silently)
+if sect dio_probe | grep -qE 'DIO_ON_RC=[1-9]' && sect dio_probe | grep -q 'PLAIN_RC=0' && sect dio_probe | grep -q DIO_PROBE_DONE; then
+  pass "(12) O_DIRECT probe: losetup --direct-io=on on a squashfs-inner file fails, plain loop works -> the silent retry is what boots the raw-squashfs base"
+else fail "(12) dio probe: $(sect dio_probe | tr '\n' '|' | cut -c1-400)"; fi
+sect pre_fmt | grep -q 'format: raw-squashfs' && grep -q 'E2EKVM:GUEST_UP1' $L && pass "(12) the raw-squashfs base really booted (image.yaml format raw-squashfs + inner guest up)" || fail "(12) raw-squashfs base: $(sect pre_fmt | tr '\n' ' ')"
+# (13) add-on toolchain (the Debian 13 live add-on ships a working qemu)
+sect qemu_version | grep -q 'QEMU emulator version' && pass "(13) add-on toolchain: $(sect qemu_version | grep -o 'QEMU emulator version [0-9.]*' | head -1)" || fail "(13) qemu version: $(sect qemu_version | tr '\n' ' ' | cut -c1-200)"
+sect addon_ldd | grep -q 'ADDON_LDD_MISSING=0' && pass "(13) add-on qemu ldd: no missing libraries" || fail "(13) ldd: $(sect addon_ldd | tr '\n' '|' | cut -c1-300)"
 echo "==== inner-run diagnostics (excerpts)"
 for s in r1_dmesg r1_out r1_cage_env r1_devd_status_hp r1_devd_log r1_logs; do echo "--- $s"; sect $s | cut -c1-200 | head -30; done
 echo "outer log: $W/loader.clean ($(wc -l < $L) lines)"

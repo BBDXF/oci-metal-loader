@@ -91,7 +91,7 @@ e2e-snap: sync       ## snapshots: create/revert/delete/ephemeral/prune/flatten,
 	$(call run-one,e2e-snap.sh,)
 e2e-live: sync       ## live ISO: boot to TUI/shell, network, CA/TLS, tools, version info (about a minute)
 	$(call run-one,e2e-live.sh,)
-e2e-kvm: sync        ## kvm-vm: outer qemu (nested KVM) + add-on + cage/SDL on the outer VGA + devd hot-plug + snapshots/NVRAM (<=6 min; needs make kvm-addon-remote, fixture)
+e2e-kvm: sync        ## kvm-vm: outer qemu (nested KVM) + add-on + cage/SDL + devd hot-plug + snapshots/NVRAM + virtiofs share + secure boot + hotkey + raw-squashfs base (<=15 min; needs make kvm-addon-remote, fixture)
 	$(call run-one,e2e-kvm.sh,)
 e2e-ui: sync         ## console login/users/sudo, busybox fallback, clean fs after poweroff (optional, not in e2e-full)
 	$(call run-one,e2e-ui.sh,)

@@ -9,7 +9,7 @@ BB=${BUSYBOX:-$(command -v busybox || true)}
 [ -f $O/fixture-vmlinuz ] && [ -f $O/fixture-initrd.img ] || { echo "run test/make-fixture.sh first"; exit 1; }
 rm -rf $G; mkdir -p $G $ROOT/work/kvm-guest-root/bin
 R=$ROOT/work/kvm-guest-root; rm -rf $R; mkdir -p $R/bin $R/proc $R/sys $R/dev $R/tmp
-cp $BB $R/bin/busybox; for a in sh sleep cat dd tr grep sort cmp cp ls head uname poweroff mount sync echo; do ln -s busybox $R/bin/$a; done
+cp $BB $R/bin/busybox; for a in sh sleep cat dd tr grep sort cmp cp ls head uname poweroff mount umount mkdir sync echo; do ln -s busybox $R/bin/$a; done
 install -m755 $ROOT/test/kvm/guest-init $R/init
 (cd $R && find . | cpio -o -H newc --quiet | gzip -1) > $G/extra.cpio.gz
 cat $O/fixture-initrd.img $G/extra.cpio.gz > $G/initrd.img

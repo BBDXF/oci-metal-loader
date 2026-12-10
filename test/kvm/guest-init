@@ -4,7 +4,7 @@
 export PATH=/bin:/sbin:/usr/bin:/usr/sbin
 /bin/busybox mount -t proc proc /proc; /bin/busybox mount -t sysfs sys /sys; /bin/busybox mount -t devtmpfs dev /dev
 say() { echo "$*" > /dev/ttyS0; echo "$*" > /dev/tty0; }
-for m in virtio_pci virtio_blk xhci_pci usb_storage usbhid hid_generic sd_mod evdev button; do modprobe $m 2>/dev/null; done
+for m in virtio_pci virtio_blk virtiofs fuse xhci_pci usb_storage usbhid hid_generic sd_mod evdev button; do modprobe $m 2>/dev/null; done
 sleep 1
 say "================ OMLKVM GUEST CONSOLE BANNER ================"
 say "OMLKVM_GUEST_OK kernel=$(uname -r)"
@@ -22,6 +22,21 @@ for n in /sys/class/input/input*; do
     for e in $n/event*; do (dd if=/dev/input/${e##*/} bs=24 count=1 >/dev/null 2>&1; say "OMLKVM_POWERBTN"; sync; poweroff -f) & done
   fi
 done
+# virtiofs share (tag hostshare, image.yaml kvm.shares): read the host probe file, write one back, unmount
+mkdir -p /mnt/share 2>/dev/null
+S_M=
+for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
+  mount -t virtiofs hostshare /mnt/share 2>/dev/null && { S_M=1; break; }
+  sleep 1
+done
+if [ -n "$S_M" ]; then
+  say "OMLKVM_SHARE_PROBE $(cat /mnt/share/share-probe 2>/dev/null)"
+  echo "OMLKVM_SHARE_WRITE=1" > /mnt/share/guest-write 2>/dev/null
+  sync
+  umount /mnt/share 2>/dev/null && say OMLKVM_SHARE_OK || say OMLKVM_SHARE_UMOUNT_FAIL
+else
+  say OMLKVM_SHARE_NOMOUNT
+fi
 # report USB devices on every change: OMLKVM_USB <busid> <vid>:<pid> <speed> serial=<s> ; OMLKVM_USB_GONE <busid> serial=<s>
 : > /tmp/usb.prev
 i=0
