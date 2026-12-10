@@ -9,10 +9,11 @@ directly on the hardware, without installing anything.
 - **LXD container images** (`rootfs.squashfs`): squashfs + overlayfs on the loader's kernel, then `switch-root` into the container's init.
 - Snapshots (VM-style tree: base + labelled snapshots + one live "current"; create, revert, delete, prune, flatten, export), persistent data volumes, and online pull (M4) with mirrors/proxy, a content-addressed cache and an offline mode.
 
-> **Terminology: "VM" means the image format, not virtualisation.** `type: lxd-vm` (the CLI flags `pull --vm` and `images list --type vm` keep LXD's own spelling) follows LXD's name for *virtual-machine images*:
-> a whole-disk image (EFI partition + kernel + root filesystem) as published for LXD VMs. omloader does **not** run a virtual machine: it assembles the image with its snapshot layers
+> **Terminology: "VM" means the image format, not virtualisation — for the LXD image path.** `type: lxd-vm` (the CLI flags `pull --vm` and `images list --type vm` keep LXD's own spelling) follows LXD's name for *virtual-machine images*:
+> a whole-disk image (EFI partition + kernel + root filesystem) as published for LXD VMs. Here omloader does **not** run a virtual machine: it assembles the image with its snapshot layers
 > and hands the real hardware over to the image's own kernel with `kexec`. `type: lxd-container` images contain only a root filesystem and boot on the loader's kernel.
 > QEMU appears only in the tests (to emulate a PC) and `qemu-img` only converts disk formats.
+> This is **not** true of kvm-vm: `type: kvm-vm` images (see [kvm-vm.md](kvm-vm.md)) are booted as **real virtual machines** under KVM/QEMU, including Windows guests.
 
 **Docker/OCI images are EXPERIMENTAL** (enabled by default, labelled experimental everywhere): the code exists (import of oci-dir/oci-archive/docker-archive, `pull docker:`, boot as a container) but it is
 not part of the project focus and not planned to be extended (there will be no registry client). Reason: Docker/OCI images are
@@ -40,7 +41,7 @@ Gating: `experimental.oci_images` defaults to `true`. To switch off: `experiment
 | Store file | the OMLOADER store as an ext4 image file (Ventoy `.dat` convention) on exFAT/NTFS/…, containers and VMs, `omloader store create|info|check|grow`, see [docs/store-file.md](store-file.md) | ✅ done (QEMU-tested: `make e2e-store`) |
 | M5 | device isolation, LUKS (real-hardware testing postponed; Secure Boot and an installer are out of scope) | ⬜ |
 | TUI | keyboard-only terminal UI (`omloader tui`, boots by default; see [tui.md](tui.md)) | ✅ done (QEMU-tested: `make e2e-tui`) |
-| Windows | **not a goal**: use Ventoy's native Windows ISO/WIM/VHD(x) boot on the same drive (see "Windows" below) | — |
+| Windows | not a goal for the LXD/OCI image path: use Ventoy's native Windows ISO/WIM/VHD(x) boot on the same drive; run Windows as a real VM via **kvm-vm** (`type: kvm-vm`, `profile: windows`, see [kvm-vm.md](kvm-vm.md)) | ✅ kvm-vm |
 
 Rough overall estimate: M0–M4, the Debian live loader, container usability, Ventoy compatibility and the store-file mode are done; about **85 %** of the planned
 scope. What is left is M5, polish and optimisations; real-hardware testing is postponed.
@@ -57,10 +58,10 @@ VM + NTFS store is not verified end to end.
 
 ### Windows
 
-Windows is intentionally out of scope. Ventoy already boots Windows ISO/WIM/VHD(x) natively, and `omloader.iso` lives on the same Ventoy drive, so both coexist.
+Windows is out of scope for the **LXD/OCI image path** (which boots image files on the real hardware via kexec, not a VM). Ventoy already boots Windows ISO/WIM/VHD(x) natively, and `omloader.iso` lives on the same Ventoy drive, so both coexist.
 There are no ready-to-boot Windows images for LXD or OCI: LXD ships no Windows images (licensing; you repack your own ISO with `distrobuilder repack-windows` and get a virtio-based VM disk
 meant for virtualisation), and Windows container images share the Windows host kernel, so they cannot boot on Linux. Our VM path (dm-snapshot + kexec) cannot start a Windows kernel.
-If someone wants to pick it up later: the only realistic route to snapshots for Windows is native differencing-VHDX boot (BCD `vhd=` entry on NTFS); it is unverified here and would need a Windows image and a differencing-disk writer.
+To run Windows as a real virtual machine, use the **kvm-vm** type (`type: kvm-vm`, `profile: windows`): omloader boots it under QEMU/KVM (see [kvm-vm.md](kvm-vm.md)).
 
 ## Repository layout
 
@@ -120,7 +121,7 @@ and the key reference in [INSTALL.md](INSTALL.md)/[INSTALL.zh-CN.md](INSTALL.zh-
   the autologin adapter now also enables `getty.target`, `getty@tty1` then runs (VNC/screen login). **Still open:** `serial-getty@ttyS0` waits 90 s for `dev-ttyS0.device` because the image has no udev, so the serial console gets no login prompt.
   Docker Hub proxies (2026-11-24): `1ms` serves manifests but answers blob requests with 403, `daocloud` denies some namespaces (`jrei/*`), the official registry and `xuanyuan` worked; a registry client does not exist (use skopeo/podman).
 - **VM path has no independent data volumes**: all guest data lives in the COW layer of the snapshot node (data volumes exist for containers only).
-- **VM path is verified only on the Debian/initramfs-tools fixture.** The `rdinit` guest reassembly is generic in principle but untested elsewhere; no Windows guests (see "Windows" above), no LVM or encrypted (LUKS) root.
+- **VM path (lxd-vm) is verified only on the Debian/initramfs-tools fixture.** The `rdinit` guest reassembly is generic in principle but untested elsewhere; no Windows guests in this path (see "Windows" above; Windows runs as a real VM via kvm-vm), no LVM or encrypted (LUKS) root.
 - **Secure Boot is not supported**: UEFI Secure Boot must be disabled.
 - **Only QEMU/OVMF has been tested, real-hardware testing is postponed** (NIC/disk/USB enumeration timing, firmware quirks and kexec on real drivers are unknown).
 - **The live system's upper layer is tmpfs (RAM)**: `/tmp`, flatten staging and the like use memory, so flattening big images needs enough RAM.

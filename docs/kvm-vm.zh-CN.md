@@ -1,0 +1,156 @@
+# kvm-vm — 用 omloader 运行真实虚拟机
+
+kvm-vm 把 omloader 变成一个极简的 **KVM/QEMU 宿主**:它不只是(像以往那样)拼装 LXD/OCI 镜像文件、
+通过 `kexec`/`switch-root` 把真机硬件交给镜像内内核,而是在同一台机器上以 KVM 虚拟出一台真实的
+Linux / Windows / BSD 客户机。客户机磁盘镜像由你提供,omloader 负责管理资源、显示、USB 转发、
+宿主文件夹共享与离线快照。
+
+- 类型:`image.yaml` 里的 `type: kvm-vm`(一等镜像类型,TUI 中以 `[VM]` 标出)。
+- 宿主默认:`configs/defaults.yaml` / 你的 `boot.yaml` 里的 `kvm:` 段;每个 `image.yaml` 的 `kvm:`
+  块逐字段覆盖宿主默认。
+- 英文版:[kvm-vm.md](kvm-vm.md)。开发者/契约说明:[kvm-vm-dev.md](kvm-vm-dev.md)。
+
+> 已定的范围取舍:**没有 macOS** 档案,**没有 OpenGL/Mesa/GTK** 本地显示栈。本地控制台是
+> `cage` + pixman + QEMU `-display sdl,gl=off`(软件渲染)。GPU 直通(`display.mode: vfio`)与
+> TPM **尚未实现**。
+
+## 档案 profile
+
+镜像声明一个 `profile`,它选定一组硬件预设(firmware、machine、CPU 型号、磁盘总线、网卡、VGA)。
+凡是你没显式设置的字段都回落到该档案预设。
+
+| profile  | firmware | machine | cpu    | 磁盘总线 | 网卡       | vga | hyperv |
+|----------|----------|---------|--------|----------|------------|-----|--------|
+| `linux`  | uefi     | q35     | host   | virtio   | virtio-net | std | off    |
+| `windows`| uefi     | q35     | host   | virtio   | virtio-net | std | **on** |
+| `bsd`    | uefi     | q35     | host   | virtio   | virtio-net | std | off    |
+| `legacy` | bios     | pc      | qemu64 | ide      | e1000      | std | off    |
+| `custom` | = linux 预设;按需覆盖要改的部分 | | | | | |
+
+每张镜像还可设(默认来自档案预设,除非另列):`firmware: uefi|bios`、`machine: q35|pc`、
+`cpu.model`、`disk.bus: virtio|virtio-scsi|nvme|sata|ide`、
+`net.model: virtio-net|e1000e|e1000|e1000-82545em|rtl8139`、`display.local.vga: virtio|std|qxl`、
+`secure_boot`(仅 uefi)、`boot_order: disk|cdrom|net`、`net.mode: user|none`(MVP 拒绝 nat/bridge)、
+`memory`(`auto` 或如 `8G`)、`cpu.hyperv: auto|on|off`、`qemu_args`(原样追加到 QEMU 命令行的逃生口)。
+
+MVP 中**未实现**(设置了校验会报错):`display.mode: vfio`、TPM(`tpm: tpm2|tpm1.2`)、`hugepages: true`。
+
+## 制作基础镜像,再导入
+
+kvm-vm **不会**替你下载或构建客户机。你自己用虚拟机工具(QEMU/VirtualBox/Ventoy 安装器等)做好
+客户机磁盘,导出成 raw 磁盘,再导入:
+
+    omloader import kvm-vm DISK.raw --name NAME [--profile linux|windows|bsd|legacy|custom]
+        [--firmware auto|uefi|bios] [--vars OVMF_VARS.fd]
+
+- `DISK.raw` 是一整块磁盘镜像(分区表 + 操作系统),拷贝为不可变的 `base.raw`。
+- `--firmware auto` 探测分区表(GPT+ESP → `uefi`,MBR → `bios`);`--vars` 指向一份 4 MiB 的
+  OVMF 变量存储,拷贝为 `firmware/OVMF_VARS.base.fd`(初始 UEFI NVRAM)。
+- 导入写出 `<images-root>/<name>/{base.raw,image.yaml}`,并填入档案与 sha256。
+- 想省空间可压缩存储:`omloader import kvm-vm --compress` 产出单个 zstd squashfs `base.raw.sqfs`
+  (与 lxd-vm 相同的 `raw-squashfs` 格式);QEMU 以其内部的 raw 作为快照 origin。
+
+add-on(`kvm.sqfs`,见下)是**构建在 loader 的 Debian trixie live 基础上**的(QEMU、OVMF、virtiofsd、
+cage + SDL;无 Mesa/LLVM/GTK)。精简版 "mini" live 基础可能已经缺少其中一些基础库,因此 add-on
+只在完整 live ISO 上有保证。
+
+## 不可变镜像 vs 可变的 `.state` 侧车
+
+镜像文件本身(`base.raw` / `base.raw.sqfs`、固件模板)是**不可变**的,被所有快照共享。每次启动的
+可变状态放在每个快照节点旁的**状态侧车**里,`<snap-root>/<image>/<node>.state/`:
+
+- `OVMF_VARS.fd` — 每快照一份的 UEFI 变量存储(从祖先继承,否则来自
+  `firmware/OVMF_VARS.base.fd` / 发行版模板),使每个快照有各自的启动变量。
+- `tpm/` — 为将来每快照一份的 TPM 状态预留(TPM 不在 MVP 中;此目录是计划中的位置)。
+
+侧车在其 `.cow` 被快照删除/revert/临时节点 GC 时一并删除,不被 `verify` 当作孤儿;flatten 会把
+终节点的 NVRAM 写成新镜像的 `firmware/OVMF_VARS.base.fd`。
+
+## 快照(离线)
+
+kvm-vm 复用现有的 **dm-snapshot** 树(与 lxd-vm 镜像相同的快照模型):只读的 `base` + 若干带标签的
+快照节点 + 一个存活 `current` 节点,各以稀疏 COW 文件承载。**在 VM 启动前**从 loader 管理
+(关掉 VM、回到 loader,再 `omloader snapshot ...` 或 TUI)。`snapshot create|revert|delete|gc|prune|
+flatten|export` 都适用。MVP 中**没有**对运行中 VM 的热快照。
+
+## 显示
+
+- `display.mode: local`(默认)— omloader 在宿主控制台的 wayland 合成器 `cage` 里跑 QEMU,窗口用
+  SDL 绘制(软件渲染,`gl=off`)。这是唯一实现的模式。
+- `display.mode: vfio`(GPU 直通)— **MVP 未实现**:校验直接报错。当前没有 `vfio`/无头显示。
+
+额外选项:`display.local.toolkit: sdl`(仅)、`display.local.vga`、`display.local.resolution: native|WxH`、
+`display.local.monitors: 1`(MVP 仅 1),以及诊断用 `debug_vnc` VNC 服务器(测试/诊断)。
+
+## 资源(自动探测,少量宿主预留)
+
+`omloader kvm plan IMAGE` 显示该 VM 会拿到什么。规划器探测宿主 CPU 拓扑与内存,给 loader 保留一小份:
+
+- **vCPUs**:默认 `宿主线程数 − 预留`(最少 1)。显式 `resources.vcpus` 超出可给容量时**钳制**
+  (带 note)而不是失败。
+- **reserve_threads**:默认 `auto` = **一个物理核的 SMT 对**(`Threads/Cores` 个线程)留给 loader。
+  混合 CPU 上用 E 核线程当预留,客户机只用 P 核线程(尽力而为)。
+- **memory**:默认 `auto` = `MemAvailable` 减去 loader 系统 + 固定 QEMU/页缓存预留,向下取整到 GiB,
+  最少 1 GiB。
+- **governor**:默认 `performance`;记入 `restore.json`,退出时还原(`keep` 则不触碰)。
+
+`omloader kvm doctor` 是预检:检查 `/dev/kvm`、CPU 标志、add-on、`qemu-system`、cage/SDL 库、OVMF
+与 virtiofsd,输出 `ok` / `WARN` / `FAIL`。
+
+## USB 转发
+
+USB 转发**只在 kvm-vm 运行期间生效**。`omloader devd` **不是服务**:无 systemd unit、无 udev 规则、
+无自启动、启动时什么都不做。启动器在 QEMU 的 QMP 套接字就绪**之后**,把 `omloader devd run` 作为
+VM 会话的子进程拉起;无存活 QMP 套接字时拒绝运行,QEMU 结束后(约 4 s 内)退出并还原其调整。在
+QEMU 存在之前不触碰任何 USB/evdev 节点。只读命令(`devd ports`、`devd learn`、`devd plan`、
+`devd status`)无需 VM 即可使用。
+
+- **策略 `all`**(默认):把每个 USB 设备转发给客户机,**除外**启动盘、hub、宿主已挂载存储。纯 HID
+  设备留在宿主(`window` = cage/libinput 喂给 QEMU 窗口),除非你设 `hid: usb-host`。
+- **策略 `table`**:只转发配置的端口表里列出的设备。当前机器(以 DMI 机器标识为键)有端口表时,
+  即便策略写着 `all` 也按 `table` 处理。
+- **`all` 下的 opt-out**:`optout: true` 的端口表条目在策略仍为 `all` 时排除该端口。
+
+`omloader devd learn` 列出机器的物理 USB 连接器(HS+SS 对)及其插入的设备;TUI 的 VM 端口屏用它做
+分配向导,把表写进 `boot.yaml` 的 `kvm.ports.tables.<machine-id>`。
+
+## 宿主磁盘 / 文件夹共享
+
+- **virtiofs** 是主要的宿主文件夹共享:一个文件夹 `<data>/omloader/share/`,默认关
+  (`kvm.shares.folder.enabled: true` 打开;`tag` 默认 `hostshare`,`readonly` 可选)。
+- **SMB** 计划后续再做,不在 MVP 中。
+
+## 退出动作
+
+VM 退出后,omloader 按 `kvm.exit.action`(镜像)/ `kvm.exit.action`(宿主)决定动作 — `poweroff`、
+`reboot`、或 `tui`(回到 TUI 菜单)。QEMU 意外崩溃时按 `kvm.exit.on_crash`(`tui|poweroff|reboot`)。
+清理按逆序进行且必然执行:停 devd + `devd restore`、QEMU 强杀兜底、virtiofsd、dm/loop 拆除、squashfs
+卸载、governor 还原 — 然后才执行退出动作。
+
+## 命令
+
+    omloader kvm run IMAGE [--snapshot S] [--ephemeral] [--ro] [--dry-run]
+                                 # 启动一个 kvm-vm(等同 'omloader boot --image IMAGE');
+                                 # --dry-run 打印资源计划、快照栈、QEMU 命令行与 devd.json,不做改动
+    omloader kvm plan IMAGE      # 本机资源计划(vCPUs、拓扑、内存、governor)
+    omloader kvm doctor          # 预检:/dev/kvm、CPU 标志、add-on、qemu、cage/SDL 库、OVMF、virtiofsd
+    omloader kvm addon attach|detach|status   # 把 kvm.sqfs add-on 挂载/卸载到 /usr
+
+    omloader devd run --config <run>/devd.json --pid QEMU_PID   # VM 运行期间由启动器拉起
+    omloader devd restore (--run-dir DIR | --config devd.json | --name VM)   # 幂等清理
+    omloader devd status [--json] ...    omloader devd ports [--json] ...    omloader devd learn ...
+
+TUI:`kvm-vm` 类型镜像标 `[VM]`;`K` 打开 **KVM 屏**(add-on 状态、doctor 各条、plan 预览、显示模式)
+与 **VM 端口屏**(分配向导、opt-out)。见 [tui.md](tui.md)。
+
+## add-on(`kvm.sqfs`)
+
+KVM/QEMU 二进制与库**没有**打进 loader ISO。它们以单个只读 squashfs `omloader/addons/kvm.sqfs`
+(约 23 MiB,无 Mesa/LLVM/GTK)交付,由 `omloader kvm addon attach` loop 挂载并 overlay 到 `/usr`。
+`kvm run` / `doctor` 在缺 QEMU 时自动 attach 一次。add-on 针对完整 Debian trixie live 基础构建;
+mini 基础可能缺少它依赖的基础库。
+
+## MVP 之外(计划后续)
+
+- macOS 支持、GPU 直通(`vfio`)、TPM(Windows 11 需要)、hugepages、热快照、SMB 宿主共享、
+  超出当前机器的端口表键控。

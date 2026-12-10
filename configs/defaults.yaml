@@ -111,7 +111,7 @@ kvm:
     tables: {}              # machine-id -> [{name, hostports: ["1-6.1","2-8.1"], guest_slot: 1, optout: false}]; a table for this machine implies "table"
   resources:
     vcpus: auto             # auto = host threads - reserve_threads
-    reserve_threads: auto   # auto = 1 host thread stays with the loader
+    reserve_threads: auto   # auto = one physical core's SMT pair (Threads/Cores) stays with the loader
     memory: auto            # auto | size such as 8G
     governor: performance   # restored on exit; keep = do not touch
     hugepages: false        # NOT implemented yet (true is rejected)

@@ -42,3 +42,10 @@
 - 退出清理(逆序,必执行):devd 停止 + `devd restore --run-dir` → QEMU 兜底 kill → virtiofsd → dm/loop 拆除(busy 重试 5 次,失败仅告警)→ squashfs 卸载 → governor 还原 → 退出动作(`poweroff|reboot` 调 `systemctl`;`tui` 返回 0 回到菜单;崩溃走 `kvm.exit.on_crash`,rc=1)。
 - `omloader boot`/TUI 对 kvm-vm:不停 udev 队列;rc==0 后回到 TUI 而不是退出(`cmd/omloader/tui.go`)。
 - state 侧车钩子在 `snapmgr`:删除节点/revert/临时节点 GC 时随 `.cow` 删除;`Verify` 不把 `.state` 当孤儿;flatten 把终节点 NVRAM 写成新镜像 `firmware/OVMF_VARS.base.fd`。
+
+## Test(e2e-kvm)
+L6 的端到端一次通过,在**远端**(nested KVM)运行。外层 QEMU 引导 loader(VGA 虚拟成 `/dev/dri/card0`、xHCI 带 usb-kbd/usb-storage、启动 U 盘即那根 xHCI),attach `kvm.sqfs`,再在 cage/pixman/SDL 下 `omloader kvm run` 一个极小的 direct-kernel 客机(`kvm.debug.*`,uefi + NVRAM)。
+- 入口:`make e2e-kvm`(≈ `make kvm-addon-remote` + `make fixture` + `make sync` 之后),脚本 `test/e2e-kvm.sh`。
+- 依赖产物:`out/omloader.iso`(`make iso-remote`)、`out/kvm.sqfs`、`out/fixture-{vmlinuz,initrd.img}`(`make fixture`)、静态 busybox(`apt install busybox-static`);宿主允许时用嵌套 KVM,否则外层 QEMU 也退回 TCG(内层更慢)。
+- 客机由 `test/make-kvm-guest.sh` 构建:fixture 内核 + (fixture initramfs 拼上一个含静态 busybox 与 `test/kvm/guest-init` 的迷你 cpio)+ 64 MiB 空 raw 盘 → `out/kvm-guest/{vmlinuz,initrd.img,base.raw}`。
+- loader 内钩子 `test/kvm/hook.sh` 与外层脚本经串口日志的 `E2EKVM:<MARK>` 行通信(外层 QMP:screendump、device_add/del、system_powerdown);Env:`SKIP_PAYLOAD=1`(复用 `out/omloader-payload.cpio.gz`)、`TIMEOUT`(默认 420 s)。
