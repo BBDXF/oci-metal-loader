@@ -27,7 +27,7 @@ Model: base = the original image (read-only), current = your live state; snapsho
   tag <image> <label> <tag>...   untag <image> <label> <tag>...   note <image> <label> <text>
   df <image>        verify <image> [--deep]
   export <image> <label> --squashfs OUT (overlay) | --raw OUT | --qcow2 OUT (dm; root, run in the loader)
-  flatten <image> <label> [--name NEW] [--compress]                new image NEW (default <image>-flat-<label>); needs root
+  flatten <image> <label> [--name NEW] [--compress]                new image NEW (default <image>-flat-<label>); needs root; raw: the target fs must hold the full origin size
 Boot: omloader boot --image <image> [--snapshot current|base|<label>] [--ephemeral]   (current continues the live state)
 `
 
