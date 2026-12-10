@@ -53,6 +53,18 @@ tooling (QEMU/VirtualBox/Ventoy-installer and so on), export it as a raw disk, t
   single zstd squashfs `base.raw.sqfs` (the same `raw-squashfs` format as lxd-vm); QEMU then uses the
   raw inside it as the snapshot origin.
 
+**Ready-made images.** `DISK` may also be a qcow2/vmdk/vdi/vhd(x) file (or an LXD-style directory
+with `disk.qcow2`); the importer sniffs the format and converts it (`qemu-img convert`). For a
+Linux guest you usually do not need a kvm-vm image at all: the lxd-vm route already carries a
+catalog of VM disks — `omloader images list --type vm` browses it, and
+`omloader pull lxc:ubuntu/noble --source ubuntu-releases --vm` downloads the Ubuntu cloud qcow2
+(sha256-verified; CN mirrors in `sources.yaml`) and imports it as an lxd-vm image in one step. It
+boots natively (kexec hand-off): no QEMU, no add-on, no VM overhead. Keep kvm-vm for what no
+catalog publishes and for the VM layer itself: Windows (Edge browser VMs, Server eval VHD/VHDX —
+`--profile windows`, plus `disk.bus: sata` and `net.model: e1000e`, those images carry no virtio
+drivers; Windows 11 also wants a vTPM, later), BSD, legacy/BIOS, disks you built yourself, USB
+forwarding (devd), secure boot, virtiofs/SMB shares, vfio and TPM (later).
+
 The add-on (`kvm.sqfs`, see below) is built **on top of the loader's Debian trixie live base**
 (QEMU, OVMF, virtiofsd, cage + SDL; no Mesa/LLVM/GTK). A trimmed-down "mini" live base may already
 be missing some of those base libraries, so the add-on is only guaranteed against the full live ISO.
@@ -179,4 +191,6 @@ add-on.
 ## Not in the MVP (planned later)
 
 - macOS support, GPU passthrough (`vfio`), TPM (needed for Windows 11), hugepages, hot snapshots,
-  SMB host sharing, port tables keyed beyond the current machine.
+  SMB host sharing, port tables keyed beyond the current machine, a `kvm` section in `sources.yaml`
+  (the lxd-vm catalog already covers the Linux cloud disks; this would matter for Windows/BSD disk
+  catalogs).

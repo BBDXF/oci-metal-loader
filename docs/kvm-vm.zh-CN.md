@@ -50,6 +50,16 @@ kvm-vm **不会**替你下载或构建客户机。你自己用虚拟机工具(QE
 - 想省空间可压缩存储:`omloader import kvm-vm --compress` 产出单个 zstd squashfs `base.raw.sqfs`
   (与 lxd-vm 相同的 `raw-squashfs` 格式);QEMU 以其内部的 raw 作为快照 origin。
 
+**现成镜像。**`DISK` 也可以是 qcow2/vmdk/vdi/vhd(x) 文件(或含 `disk.qcow2` 的 LXD 风格目录);
+导入器嗅探格式并自动转换(`qemu-img convert`)。Linux 客户机大多根本不需要 kvm-vm 镜像:
+lxd-vm 路线已带一份 VM 磁盘目录——`omloader images list --type vm` 浏览,
+`omloader pull lxc:ubuntu/noble --source ubuntu-releases --vm` 一步下载 Ubuntu cloud qcow2
+(sha256 校验;CN 镜像站见 `sources.yaml`)并导入为 lxd-vm 镜像。它原生启动(kexec 交接):
+无 QEMU、无扩展包、无 VM 开销。kvm-vm 留给目录里没有的东西和 VM 层本身:Windows(Edge browser
+VM、Server eval VHD/VHDX——`--profile windows`,另设 `disk.bus: sata` 与 `net.model: e1000e`,
+这些镜像不带 virtio 驱动;Win11 还要 vTPM,后续)、BSD、legacy/BIOS、自己制作的磁盘、USB 转发
+(devd)、安全启动、virtiofs/SMB 共享、vfio 与 TPM(后续)。
+
 add-on(`kvm.sqfs`,见下)是**构建在 loader 的 Debian trixie live 基础上**的(QEMU、OVMF、virtiofsd、
 cage + SDL;无 Mesa/LLVM/GTK)。精简版 "mini" live 基础可能已经缺少其中一些基础库,因此 add-on
 只在完整 live ISO 上有保证。
@@ -158,4 +168,5 @@ release 压缩包按这个路径**内置**交付(与 loader 版本绑定);releas
 ## MVP 之外(计划后续)
 
 - macOS 支持、GPU 直通(`vfio`)、TPM(Windows 11 需要)、hugepages、热快照、SMB 宿主共享、
-  超出当前机器的端口表键控。
+  超出当前机器的端口表键控、`sources.yaml` 的 `kvm` 段(lxd-vm 目录已覆盖 Linux 云盘;
+  这对 Windows/BSD 磁盘目录才有意义)。
