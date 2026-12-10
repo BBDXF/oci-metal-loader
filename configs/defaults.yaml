@@ -109,6 +109,13 @@ kvm:
   ports:
     policy: all             # all = forward every USB device except the boot disk/hubs/host-mounted storage (no port table) | table
     tables: {}              # machine-id -> [{name, hostports: ["1-6.1","2-8.1"], guest_slot: 1, optout: false}]; a table for this machine implies "table"
+    # excludes: {}          # policy "all" only: a port table (image, else host table for this machine-id) wins over policy and
+    #                       # ignores excludes, and the TUI assign wizard writes tables only — so excludes is set here in the
+    #                       # config file. Shape: machine-id -> host port paths to never forward. machine-id = DMI product_uuid
+    #                       # (/sys/class/dmi/id/product_uuid); each entry a sysfs USB path matching ^\d+-\d+(\.\d+)*$
+    #                       # (bad entry -> validate: kvm.ports.excludes.<machine-id>). Example:
+    #                       #   excludes:
+    #                       #     "4c4f3d2a-9b1c-4e5f-8a6b-7c8d9e0f1a2b": ["1-6", "2-8.1"]
   resources:
     vcpus: auto             # auto = host threads - reserve_threads
     reserve_threads: auto   # auto = one physical core's SMT pair (Threads/Cores) stays with the loader
