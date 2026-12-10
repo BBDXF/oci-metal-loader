@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"omloader/internal/config"
+	"omloader/internal/snapshot"
 )
 
 func dmFixture(t *testing.T) (snap, images string) {
@@ -168,5 +169,74 @@ func TestFullCopy(t *testing.T) {
 	FullCopy(src, dst)
 	if st, _ := os.Stat(dst); st.Size() != 2<<20 {
 		t.Fatal("size", st.Size())
+	}
+}
+
+// setNodeOrigin records a grown origin size on a node, as recordOrigin does when a boot extends it (vm_root_size).
+func setNodeOrigin(t *testing.T, snap, node string, bytes int64) {
+	t.Helper()
+	tp := filepath.Join(snap, "vm", "tree.json")
+	tr, err := snapshot.Load(tp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := tr.Nodes[node]
+	n.OriginBytes = bytes
+	tr.Nodes[node] = n
+	if err := tr.Save(tp); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestFlattenDMSpaceGuard: the raw flatten copies the FULL grown origin (20 GiB here), so it must be refused
+// up front when the images filesystem has less free (the 0.5.0 exFAT ENOSPC: no check at all on the raw path).
+func TestFlattenDMSpaceGuard(t *testing.T) {
+	snap, images := dmFixture(t)
+	setNodeOrigin(t, snap, "n2", 20<<30)
+	free := uint64(15) << 30 // 15 GiB free < 20 GiB origin
+	statfs := func(string) (uint64, uint64, error) { return 64 << 30, free, nil }
+	cp := func(src, dst string) error { return os.WriteFile(dst, []byte("flat-disk"), 0o644) }
+	r := &DryRunner{}
+	_, err := FlattenDM(r, DMOptions{SnapRoot: snap, ImagesRoot: images, Image: "vm", Node: "n2", Statfs: statfs, Copy: cp})
+	if err == nil || !strings.Contains(err.Error(), "not enough space") {
+		t.Fatalf("tight filesystem must be refused: %v", err)
+	}
+	if len(r.Cmds) != 0 {
+		t.Errorf("the refusal must come before the dm stack is built: %v", r.Cmds)
+	}
+	if _, err := os.Stat(filepath.Join(images, "vm-flat-n2")); !os.IsNotExist(err) {
+		t.Error("the new image dir must be cleaned up after the refusal")
+	}
+	free = 25 << 30
+	if _, err := FlattenDM(&DryRunner{}, DMOptions{SnapRoot: snap, ImagesRoot: images, Image: "vm", Node: "n2", Statfs: statfs, Copy: cp}); err != nil {
+		t.Fatalf("roomy filesystem must pass: %v", err)
+	}
+}
+
+// TestExportDMSpaceGuard: same for `export --raw` (the copy target is the export path's filesystem).
+// `--qcow2` output size depends on the content, so the raw guard does not apply to it.
+func TestExportDMSpaceGuard(t *testing.T) {
+	snap, images := dmFixture(t)
+	setNodeOrigin(t, snap, "n2", 20<<30)
+	out := filepath.Join(t.TempDir(), "o.img")
+	free := uint64(15) << 30
+	statfs := func(string) (uint64, uint64, error) { return 64 << 30, free, nil }
+	cp := func(src, dst string) error { return nil }
+	r := &DryRunner{}
+	err := ExportDM(r, DMOptions{SnapRoot: snap, ImagesRoot: images, Image: "vm", Node: "n2", Raw: out, Statfs: statfs, Copy: cp})
+	if err == nil || !strings.Contains(err.Error(), "not enough space") {
+		t.Fatalf("tight filesystem must be refused: %v", err)
+	}
+	if len(r.Cmds) != 0 {
+		t.Errorf("the refusal must come before the dm stack is built: %v", r.Cmds)
+	}
+	free = 25 << 30
+	if err := ExportDM(&DryRunner{}, DMOptions{SnapRoot: snap, ImagesRoot: images, Image: "vm", Node: "n2", Raw: out, Statfs: statfs, Copy: cp}); err != nil {
+		t.Fatalf("roomy filesystem must pass: %v", err)
+	}
+	yes := func(s string) (string, error) { return "/usr/bin/" + s, nil }
+	r = &DryRunner{}
+	if err := ExportDM(r, DMOptions{SnapRoot: snap, ImagesRoot: images, Image: "vm", Node: "n2", Qcow2: out + ".qcow2", Statfs: statfs, Which: yes}); err != nil {
+		t.Fatalf("qcow2 export has no raw-space guard: %v", err)
 	}
 }

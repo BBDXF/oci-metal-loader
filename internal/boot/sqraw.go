@@ -2,6 +2,7 @@ package boot
 
 import (
 	"archive/tar"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -100,7 +101,9 @@ func CompressNeed(raw int64, hint float64) uint64 {
 	return uint64(float64(raw)*hint) + 64<<20
 }
 
-func checkFreeFor(dir string, need uint64, fn snapmgr.StatfsFunc) error {
+// checkFreeFor refuses when the filesystem holding dir has less than need bytes free (fn nil = real statfs;
+// when the filesystem cannot be determined it does not block). what names the output, hint the way out ("" = none).
+func checkFreeFor(dir string, need uint64, fn snapmgr.StatfsFunc, what, hint string) error {
 	if fn == nil {
 		fn = snapmgr.RealStatfs
 	}
@@ -108,7 +111,11 @@ func checkFreeFor(dir string, need uint64, fn snapmgr.StatfsFunc) error {
 	if err != nil || free >= need {
 		return nil
 	}
-	return fmt.Errorf("not enough space on %s for the compressed base: estimated %.0f MiB needed, %.0f MiB free", dir, float64(need)/1048576, float64(free)/1048576)
+	msg := fmt.Sprintf("not enough space on %s for %s: %.0f MiB needed, %.0f MiB free", dir, what, float64(need)/1048576, float64(free)/1048576)
+	if hint != "" {
+		msg += "; " + hint
+	}
+	return errors.New(msg)
 }
 
 // verifyPacked fails (and removes out) when the result is not smaller than the raw size; returns the ratio.
@@ -166,7 +173,7 @@ func CompressImage(r Runner, o CompressOptions) (float64, error) {
 		return 0, fmt.Errorf("image %s: base file must be named %s to compress (is %q)", o.Image, SquashRawName, b)
 	}
 	out := filepath.Join(dir, SquashRawFile)
-	if err := checkFreeFor(dir, CompressNeed(st.Size(), 0), o.Statfs); err != nil {
+	if err := checkFreeFor(dir, CompressNeed(st.Size(), 0), o.Statfs, "the compressed base (estimated)", ""); err != nil {
 		return 0, err
 	}
 	tmp := out + ".new"

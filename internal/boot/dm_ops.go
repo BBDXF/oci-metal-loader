@@ -261,6 +261,19 @@ func (o DMOptions) copyFn() func(src, dst string) error {
 	}
 }
 
+// flattenRawNeed is the free space the raw (uncompressed) flatten/export copy needs: the copy is the FULL
+// origin the guest saw (d.total bytes — vm_root_size grows it beyond the base), not the base size. On exFAT/vfat
+// (no sparse files) FullCopy allocates every byte; on a sparse filesystem SparseCopy allocates at most the
+// content, so the full origin is the bound that holds on every filesystem. Plus headroom for the NVRAM
+// template and image.yaml. (0.5.0 field bug: a 20G origin flattened onto a nearly-full exFAT images
+// partition — the compress branch had a free-space check, the raw branch had none at all.)
+func flattenRawNeed(total int64) uint64 { return uint64(total) + 64<<20 }
+
+// rawNeedWhat names the raw copy target in the space-refusal error.
+func rawNeedWhat(what string, total int64) string {
+	return fmt.Sprintf("%s (the full %s origin the guest saw must fit; exFAT/vfat have no sparse files)", what, snapmgr.Human(total))
+}
+
 // ExportDM writes the state of a snapshot as a raw (or qcow2) disk image.
 func ExportDM(r Runner, o DMOptions) error {
 	if (o.Raw == "") == (o.Qcow2 == "") {
@@ -278,6 +291,12 @@ func ExportDM(r Runner, o DMOptions) error {
 	d, err := loadDMImage(o)
 	if err != nil {
 		return err
+	}
+	if o.Raw != "" {
+		if err := checkFreeFor(filepath.Dir(o.Raw), flattenRawNeed(d.total), o.Statfs,
+			rawNeedWhat("the exported image", d.total), "free space or export to a larger filesystem"); err != nil {
+			return err
+		}
 	}
 	return withStack(r, o, d, func(dev string) error {
 		if o.Raw != "" {
@@ -317,7 +336,7 @@ func FlattenDM(r Runner, o DMOptions) (string, error) {
 		if d.squash {
 			hint = float64(d.baseFileSize()) / float64(d.size)
 		}
-		if err := checkFreeFor(newDir, CompressNeed(d.total, hint), o.Statfs); err != nil {
+		if err := checkFreeFor(newDir, CompressNeed(d.total, hint), o.Statfs, "the compressed base (estimated)", ""); err != nil {
 			return fail(err)
 		}
 		err := withStack(r, o, d, func(dev string) error {
@@ -334,8 +353,14 @@ func FlattenDM(r Runner, o DMOptions) (string, error) {
 		if _, err := verifyPacked(out, d.total); err != nil {
 			return fail(err)
 		}
-	} else if err := withStack(r, o, d, func(dev string) error { return o.copyFn()(dev, out) }); err != nil {
-		return fail(err)
+	} else {
+		if err := checkFreeFor(newDir, flattenRawNeed(d.total), o.Statfs,
+			rawNeedWhat("the flattened base.raw", d.total), "free space, use --compress, or flatten to a larger filesystem"); err != nil {
+			return fail(err)
+		}
+		if err := withStack(r, o, d, func(dev string) error { return o.copyFn()(dev, out) }); err != nil {
+			return fail(err)
+		}
 	}
 	if _, err := r.Run("sync"); err != nil {
 		return fail(err)
