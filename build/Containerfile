@@ -70,7 +70,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 #   plus ui-opengl.so (ui-sdl's module dependency, from qemu-system-modules-opengl; needs only libepoxy0).
 #   libgbm1 / libegl1 / libsdl2-2.0-0 / libwlroots-0.18 / cage hard-depend on mesa-libgallium (-> libllvm19, libz3) or xwayland: they are
 #   installed with `dpkg --force-depends` (their files only; the mesa/llvm/xwayland packages are never installed). At runtime libgbm has no
-#   backend (wlroots falls back to dumb buffers with WLR_RENDERER=pixman), libEGL has no vendor (no GL), cage runs without Xwayland.
+#   backend (wlroots falls back to dumb buffers with WLR_RENDERER=pixman), libEGL has no vendor (no GL).
+#   Xwayland (+xkbcomp, libgl1/libglx0 = thin glvnd dispatch libs, no Mesa) IS shipped via --force-depends: SDL2's Wayland backend hangs/segfaults
+#   under cage without a libdecor plugin / EGL (found by e2e-kvm), so QEMU's SDL runs on the X11 backend through cage's rootless Xwayland.
 # qemu-utils and usbutils are already in `live`.
 FROM live AS kvm
 ENV DEBIAN_FRONTEND=noninteractive
@@ -86,8 +88,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       libxcb1 libxcb-composite0 libxcb-dri3-0 libxcb-errors0 libxcb-ewmh2 libxcb-icccm4 libxcb-present0 libxcb-render-util0 libxcb-render0 \
       libxcb-res0 libxcb-shm0 libxcb-xfixes0 libxcb-xinput0 libx11-6 \
       libpulse0 libsamplerate0 libxext6 libxcursor1 libxi6 libxfixes3 libxrandr2 libxss1 libdecor-0-0 \
- && cd /tmp && apt-get download libgbm1 libegl1 libsdl2-2.0-0 libwlroots-0.18 cage qemu-system-gui qemu-system-modules-opengl \
- && dpkg --force-depends -i libgbm1_*.deb libegl1_*.deb libsdl2-2.0-0_*.deb libwlroots-0.18_*.deb cage_*.deb \
+      libxfont2 libfontenc1 libxkbfile1 libxcvt0 libxshmfence1 libxau6 libxdmcp6 \
+ && cd /tmp && apt-get download libgbm1 libegl1 libsdl2-2.0-0 libwlroots-0.18 cage xwayland xserver-common x11-xkb-utils libgl1 libglx0 qemu-system-gui qemu-system-modules-opengl \
+ && dpkg --force-depends -i libgbm1_*.deb libegl1_*.deb libsdl2-2.0-0_*.deb libwlroots-0.18_*.deb cage_*.deb xwayland_*.deb xserver-common_*.deb x11-xkb-utils_*.deb libgl1_*.deb libglx0_*.deb \
  && mkdir x && for d in qemu-system-gui_*.deb qemu-system-modules-opengl_*.deb; do dpkg-deb -x $d x; done \
  && cp x/usr/lib/x86_64-linux-gnu/qemu/ui-sdl.so x/usr/lib/x86_64-linux-gnu/qemu/ui-opengl.so /usr/lib/x86_64-linux-gnu/qemu/ \
  && rm -rf /tmp/x /tmp/*.deb /var/lib/apt/lists/* /var/cache/apt/* /var/log/* /usr/share/man /usr/share/info /usr/share/lintian /usr/share/locale \

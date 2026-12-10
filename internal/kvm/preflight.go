@@ -148,6 +148,16 @@ func (e *Env) Preflight(o PreflightOpts) []Check {
 					e.libsCheck(&cs, "cage", cage)
 				}
 			}
+			if _, err := os.Stat(e.path("/usr/bin/Xwayland")); err != nil {
+				add("xwayland", "fail", "/usr/bin/Xwayland missing: QEMU's SDL runs on cage's Xwayland (SDL's Wayland backend hangs without Mesa); attach the add-on")
+			} else {
+				if o.NeedLibs {
+					e.libsCheck(&cs, "xwayland", "/usr/bin/Xwayland")
+				}
+				if _, err := e.LookPath("xkbcomp"); err != nil {
+					add("xkbcomp", "fail", "xkbcomp missing (x11-xkb-utils): Xwayland cannot start")
+				}
+			}
 			if st, err := os.Stat(e.path("/usr/share/X11/xkb")); err != nil || !st.IsDir() {
 				add("xkb", "warn", "xkb data (/usr/share/X11/xkb) missing: cage cannot map keys (xkb-data must be in the add-on)")
 			}
