@@ -85,9 +85,9 @@ Prefer menus? Run `omloader tui` ([docs/tui.md](docs/tui.md)).
 | `lxd-vm` | LXD *VM* image: a whole-disk image (`disk.qcow2` is converted to `base.raw` on import). "VM" names the format — nothing is virtualised. | the image's own (`kexec`) | `dm-snapshot` COW files | UEFI + GPT, root filesystem ext4 or xfs with `/boot` holding the kernel and initrd; no LVM/LUKS root; guest must use an initramfs the loader can extend (verified only on Debian/initramfs-tools guests); no independent data volumes; default accounts only (`oci`/`Oci123`, sudo, root, autologin — public password, see below), no clean unmount |
 | `lxd-container` | LXD *container* image: `rootfs.squashfs` (+ `metadata.yaml`) | the loader's (mini: 7.3, trixie-backports), modules bind-mounted into the guest | `overlayfs` upper layers | needs a Linux root with an init; hardware support is whatever the loader's kernel offers; default console accounts are provisioned at boot (autologin: systemd and busybox-init guests; others get a busybox debug shell); data volumes `dir` / `ext4-file` |
 | `oci` | Docker/OCI image — **EXPERIMENTAL, on by default** (switch off: `experimental.oci_images: false`) | the loader's | `overlayfs` | needs images with systemd or a shell; no port mapping; proxy support uneven; application images usually have no init or login |
+| `kvm-vm` | whole-disk guest image (raw/qcow2/vmdk/vdi/vhd(x) in, `base.raw` out), run as a real QEMU/KVM VM | the guest's own (QEMU emulates the hardware) | `dm-snapshot` COW files | needs the `kvm.sqfs` add-on + `/dev/kvm`; local console is cage + SDL software rendering (no vfio/TPM/hot snapshots yet); stock Windows images want `disk.bus: sata` + `net.model: e1000e`; USB forwarding only while a VM runs |
 
-Common to all types: the base image is read-only and checksummed, snapshots are never modified by booting (a snapshot boots as a throwaway layer), Linux guests only (use Ventoy for Windows),
-x86_64 UEFI only. Details: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
+Common to all types: the base image is read-only and checksummed, snapshots are never modified by booting (a snapshot boots as a throwaway layer), x86_64 only — UEFI for the kexec types (the kvm-vm `legacy` profile also runs BIOS/MBR). `lxd-vm`/`lxd-container`/`oci` guests are Linux; `kvm-vm` also runs Windows and BSD. Details: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md), [docs/kvm-vm.md](docs/kvm-vm.md).
 
 ## How it compares
 
@@ -98,7 +98,7 @@ x86_64 UEFI only. Details: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 | Runs a disk image natively with its own kernel (no hypervisor) | ✅ (LXD VM images) | ✅ (ISO/vDisk) | ✅ | ✅ |
 | Snapshots and revert | ✅ | ❌ | ✅ (A/B) | ❌ |
 | Persistent data volumes | ✅ | ✅ (`.dat`) | ✅ | ❌ |
-| Windows ISO / VHD(x) boot | ➖ use Ventoy | ✅ | ❌ | ❌ |
+| Windows ISO / VHD(x) boot | ✅ as a kvm-vm guest | ✅ | ❌ | ❌ |
 | Online pull with mirrors/proxy and offline mode | ✅ | ❌ | ✅ | ➖ |
 
 omloader complements Ventoy rather than replacing it.
@@ -114,8 +114,8 @@ omloader complements Ventoy rather than replacing it.
 
 ## Status
 
-Alpha. What works: LXD VM and container boot, snapshots, data volumes, online pull, store file, Ventoy booting, TUI — verified by the end-to-end suites in QEMU/OVMF.
-What is missing or unverified: real hardware (testing postponed), LUKS/LVM guests, Windows (use Ventoy), public-server testing (pull is tested against a local simplestreams server), non-Debian VM guests.
+Alpha. What works: LXD VM and container boot, **kvm-vm** (real QEMU/KVM guests — Windows/BSD/legacy, add-on, USB forwarding, secure boot, host-folder sharing), snapshots, data volumes, online pull, store file, Ventoy booting, TUI — verified by the end-to-end suites in QEMU/OVMF.
+What is missing or unverified: real hardware (testing postponed), LUKS/LVM guests, Windows guests (kvm-vm imports and runs them per the docs, but they are not in the e2e suites — Ventoy remains the proven fallback), public-server testing (pull is tested against a local simplestreams server), non-Debian VM guests.
 **Default login (public password!):** every image — LXD container, LXD VM and experimental OCI — gets the account `oci` / `Oci123` (sudo with password), root enabled with the same password, and console autologin as `oci`. The password is public: change or disable it with `guest_defaults:` in `omloader/boot.yaml` on the data partition, or per image with `runtime.users` / `root_password_hash` / `autologin` in `image.yaml` (details: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md#default-accounts-guest_defaults-all-image-types)). The loader only writes into the image's own COW layer.
 
 **VM guests and the ESP:** the guest's `/boot/efi` (ESP) is deliberately not mounted — the loader marks that fstab entry `nofail` (`boot.vm_fix_esp_fstab`, default on); the guest is started by `kexec` and never needs the ESP, but tools that write to it (e.g. `update-grub`) have nothing to write to.
@@ -131,6 +131,18 @@ Docker/OCI images (`pull docker:`, `import oci-*`, `type: oci`) are **EXPERIMENT
 
 Recommendations, not hard rules. Real-hardware statements are marked *(untested)*.
 
+**Which image type: container, lxd-vm, or kvm-vm**
+
+| Type | How it runs | Use it for | Not for |
+|---|---|---|---|
+| `lxd-container` / `oci` | container on the loader's kernel (overlayfs) | Linux services, CLI/CI boxes; fastest boot, smallest store footprint | full systems, non-Linux guests |
+| `lxd-vm` | whole disk `kexec`'d onto bare metal — no hypervisor | a full Linux system; cloud images via `omloader pull ... --vm` (catalog, CN mirrors, sha256) | non-Linux kernels; the VM layer (USB forwarding, secure boot, shares); running alongside the loader (it takes the whole machine) |
+| `kvm-vm` | QEMU/KVM guest (the `kvm.sqfs` add-on) | Windows/BSD/legacy-BIOS guests, disks you build yourself, USB forwarding, secure boot, host-folder sharing, per-VM snapshots | minimal footprint (QEMU + ~25 MiB add-on; one VM on the local console at a time) |
+
+Rule of thumb: a Linux cloud image goes **lxd-vm** (`omloader images list --type vm`); Windows,
+BSD, legacy/BIOS or a self-built disk goes **kvm-vm** (tutorial: [docs/kvm-vm.md](docs/kvm-vm.md));
+a Linux service that fits a container stays a **container**.
+
 **Size the store**: about `VMs × 20G × 1.5 ÷ 0.9` (1 VM ≈ 40G, 2 ≈ 80G, 4 ≈ 150G); the auto-created `store.img` defaults to 40G. See [docs/INSTALL.md](docs/INSTALL.md) "Sizing the `OMLOADER` partition".
 
 **Layout of the stick** (full reference: [docs/INSTALL.md](docs/INSTALL.md) section "On the Ventoy stick"):
@@ -142,6 +154,7 @@ Partition 1: data partition (exFAT/NTFS, label VTOYDATA)  -> /mnt/images in the 
 │   └── ventoy_grub.cfg              F6 menu: mini (default) + Debian live ISOs
 └── omloader/                        everything of the loader
     ├── omloader-mini.iso            pure base (Debian 13 kernel/drivers/tools + stage 1)
+    ├── addons/kvm.sqfs              kvm-vm add-on (QEMU/OVMF/virtiofsd/cage; ships in the release zip)
     ├── inject/omloader-payload.cpio.gz   the omloader payload (binary, scripts, units, TUI, extra tools); required
     ├── lives/*.iso                  optional Debian live 13 ISOs (alternative base; no Ubuntu)
     ├── boot.yaml                    global config (default_image, guest_defaults, ...)
@@ -202,7 +215,7 @@ The F6 menu lists every `omloader/lives/*.iso` (glob, any name, no spaces), so `
 
 **Choosing the base**
 - Use **mini** (default): it is the tested base and carries the newer kernel (7.3, trixie-backports; `KERNEL_SUITE=stable` builds 6.12) and firmware 20260916. Switch to a Debian live 13 ISO only when hardware needs firmware mini lacks (live has the broader firmware set, but an older 6.12 kernel). The base is picked in the F6 menu; there is no `boot.yaml` setting.
-- One payload file `omloader/inject/omloader-payload.cpio.gz`, same version as the mini ISO (a missing payload is an explicit error). Verify downloads with `sha256sum`. Upgrade = overwrite only `omloader-mini.iso`, `inject/`, `ventoy_grub.cfg`.
+- One payload file `omloader/inject/omloader-payload.cpio.gz`, same version as the mini ISO (a missing payload is an explicit error). Verify downloads with `sha256sum`. Upgrade = overwrite only `omloader-mini.iso`, `addons/kvm.sqfs`, `inject/`, `ventoy_grub.cfg`.
 
 **Storage layout**
 - Best for robustness: an **`OMLOADER` ext4 partition** (journal, power loss, no preallocation); keep ISOs/base images on the exFAT/NTFS data partition. Create it by reserving space in Ventoy2Disk, then `mkfs.ext4 -L OMLOADER /dev/sdX3`; the loader finds it by label.

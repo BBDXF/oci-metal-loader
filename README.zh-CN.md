@@ -85,9 +85,10 @@ TUI 里 **按 Enter 立即启动**（镜像或 `current`）；在旧快照或 `b
 | `lxd-vm` | LXD **VM 镜像**：整盘镜像（导入时把 `disk.qcow2` 转成 `base.raw`）。"VM"只是格式的名字，不涉及虚拟化。 | 镜像自带（`kexec`） | `dm-snapshot` 的 COW 文件 | 需要 UEFI + GPT，根文件系统为 ext4 或 xfs，`/boot` 里要有内核和 initrd；不支持 LVM/LUKS 根；客户机的 initramfs 必须能被加载器扩展（目前只在 Debian/initramfs-tools 的客户机上验证过）；没有独立数据卷；只提供默认账号（`oci`/`Oci123`、sudo、root、自动登录——公开密码，见下文），没有干净卸载 |
 | `lxd-container` | LXD **容器镜像**：`rootfs.squashfs`（加 `metadata.yaml`） | 加载器的内核（trixie-backports 7.3），模块以只读绑定方式提供给客户机 | `overlayfs` 的可写层 | 需要带 init 的 Linux 根；硬件支持取决于加载器内核；启动时配置默认控制台账号（自动登录支持 systemd 和 busybox-init 客户机，其他的只有 busybox 调试 shell）；数据卷支持 `dir` / `ext4-file` |
 | `oci` | Docker/OCI 镜像——**实验性功能，默认开启**（关闭：`experimental.oci_images: false`） | 加载器的内核 | `overlayfs` | 需要带 systemd 或 shell 的镜像；不支持端口映射；代理支持不均衡；应用镜像通常没有 init 和登录 |
+| `kvm-vm` | 整盘客户机镜像（raw/qcow2/vmdk/vdi/vhd(x) 导入为 `base.raw`），以真正的 QEMU/KVM 虚拟机运行 | 客户机自己的（QEMU 模拟硬件） | `dm-snapshot` COW 文件 | 需要 `kvm.sqfs` 扩展包 + `/dev/kvm`；本地控制台为 cage + SDL 软件渲染（暂无 vfio/TPM/热快照）；原版 Windows 镜像需 `disk.bus: sata` + `net.model: e1000e`；USB 转发仅在 VM 运行期间生效 |
 
-所有类型的共同点：基础镜像只读并带校验和；启动快照不会修改它（以一次性层启动）；只支持 Linux 客户机（Windows 请用 Ventoy）；只支持 x86_64 UEFI。
-详情见 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)。
+所有类型的共同点：基础镜像只读并带校验和；启动快照不会修改它（以一次性层启动）；仅 x86_64——kexec 类型需 UEFI（kvm-vm 的 `legacy` 档案也可跑 BIOS/MBR）。`lxd-vm`/`lxd-container`/`oci` 客户机为 Linux；`kvm-vm` 还跑 Windows 与 BSD。
+详情见 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) 与 [docs/kvm-vm.zh-CN.md](docs/kvm-vm.zh-CN.md)。
 
 ## 对比
 
@@ -98,7 +99,7 @@ TUI 里 **按 Enter 立即启动**（镜像或 `current`）；在旧快照或 `b
 | 用镜像自带的内核原生运行磁盘镜像（无虚拟化层） | ✅（LXD VM 镜像） | ✅（ISO/vDisk） | ✅ | ✅ |
 | 快照与回退 | ✅ | ❌ | ✅（A/B） | ❌ |
 | 持久数据卷 | ✅ | ✅（`.dat`） | ✅ | ❌ |
-| 启动 Windows ISO / VHD(x) | ➖ 用 Ventoy | ✅ | ❌ | ❌ |
+| 启动 Windows ISO / VHD(x) | ✅ 作为 kvm-vm 客户机 | ✅ | ❌ | ❌ |
 | 带 mirror/代理的在线拉取与离线模式 | ✅ | ❌ | ✅ | ➖ |
 
 omloader 是对 Ventoy 的补充，不是替代。
@@ -114,8 +115,8 @@ omloader 是对 Ventoy 的补充，不是替代。
 
 ## 状态
 
-Alpha。已经可用的：LXD 虚拟机和容器启动、快照、数据卷、在线拉取、存储文件、经 Ventoy 启动、终端界面——都由 QEMU/OVMF 里的端到端测试验证过。
-缺少或未验证的：真机（测试推后）、LUKS/LVM 客户机、Windows（请用 Ventoy）、公共服务器的实测（拉取目前只对本地模拟的 simplestreams 服务器测过）、非 Debian 系的虚拟机客户机。
+Alpha。已经可用的：LXD 虚拟机和容器启动、**kvm-vm**（真正的 QEMU/KVM 客户机——Windows/BSD/legacy、扩展包、USB 转发、安全启动、宿主文件夹共享）、快照、数据卷、在线拉取、存储文件、经 Ventoy 启动、终端界面——都由 QEMU/OVMF 里的端到端测试验证过。
+缺少或未验证的：真机（测试推后）、LUKS/LVM 客户机、Windows 客户机（kvm-vm 按文档可导入运行，但不在端到端测试里——Ventoy 仍是已验证的兜底）、公共服务器的实测（拉取目前只对本地模拟的 simplestreams 服务器测过）、非 Debian 系的虚拟机客户机。
 **默认登录（公开密码！）：** 所有镜像——LXD 容器、LXD 虚拟机和实验性 OCI——启动时都会得到账号 `oci` / `Oci123`（sudo 需密码）、同密码启用的 root，以及以 `oci` 自动登录控制台。该密码是公开的：请在数据分区的 `omloader/boot.yaml` 里用 `guest_defaults:` 修改或关闭，或在单个镜像的 `image.yaml` 里用 `runtime.users` / `root_password_hash` / `autologin` 覆盖（详见 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md#default-accounts-guest_defaults-all-image-types)）。加载器只写入镜像自己的 COW 层。
 
 **虚拟机客户机与 ESP：** 客户机的 `/boot/efi`（ESP）刻意不挂载——加载器会把该 fstab 条目标为 `nofail`（`boot.vm_fix_esp_fstab`，默认开启）；客户机由 `kexec` 启动，用不到 ESP，只是会往 ESP 写入的工具（如 `update-grub`）无处可写。
@@ -131,6 +132,18 @@ Docker/OCI 镜像（`pull docker:`、`import oci-*`、`type: oci`）是**实验�
 
 均为建议而非硬性规定。涉及真实硬件的说法标注 *（未测试）*。
 
+**镜像类型怎么选：container、lxd-vm 还是 kvm-vm**
+
+| 类型 | 运行方式 | 用于 | 不用于 |
+|---|---|---|---|
+| `lxd-container` / `oci` | 加载器内核上的容器（overlayfs） | Linux 服务、CLI/CI；启动最快、占用最小 | 完整系统、非 Linux 客户机 |
+| `lxd-vm` | 整盘 `kexec` 到裸机——无虚拟化层 | 完整 Linux 系统；云镜像经 `omloader pull ... --vm`（目录、CN 镜像站、sha256） | 非 Linux 内核；VM 层（USB 转发、安全启动、共享）；与加载器并存（它独占整机） |
+| `kvm-vm` | QEMU/KVM 客户机（`kvm.sqfs` 扩展包） | Windows/BSD/legacy-BIOS 客户机、自制磁盘、USB 转发、安全启动、宿主文件夹共享、每 VM 快照 | 极致小巧（QEMU + 约 25 MiB 扩展包；本地控制台一次一台） |
+
+经验法则：Linux 云镜像走 **lxd-vm**（`omloader images list --type vm`）；Windows、BSD、
+legacy/BIOS 或自制磁盘走 **kvm-vm**（教程：[docs/kvm-vm.zh-CN.md](docs/kvm-vm.zh-CN.md)）；
+装得进容器的 Linux 服务就用**容器**。
+
 **存储容量**：约 `虚拟机数 × 20G × 1.5 ÷ 0.9`（1 台≈40G，2 台≈80G，4 台≈150G）；自动创建的 `store.img` 默认 40G。详见 [docs/INSTALL.zh-CN.md](docs/INSTALL.zh-CN.md)“OMLOADER 分区 / store.img 容量建议”。
 
 **U 盘目录布局**（完整说明见 [docs/INSTALL.zh-CN.md](docs/INSTALL.zh-CN.md)“U 盘上”一节）：
@@ -142,6 +155,7 @@ Docker/OCI 镜像（`pull docker:`、`import oci-*`、`type: oci`）是**实验�
 │   └── ventoy_grub.cfg              F6 菜单：mini（默认）+ Debian live ISO
 └── omloader/                        加载器的全部内容
     ├── omloader-mini.iso            纯基础系统（Debian 13 内核/驱动/工具 + stage 1）
+    ├── addons/kvm.sqfs              kvm-vm 扩展包（QEMU/OVMF/virtiofsd/cage；随 release 压缩包交付）
     ├── inject/omloader-payload.cpio.gz   omloader payload（二进制、脚本、unit、TUI、额外工具）；必需
     ├── lives/*.iso                  可选：Debian live 13 ISO（备选基础系统；不支持 Ubuntu）
     ├── boot.yaml                    全局配置（default_image、guest_defaults 等）

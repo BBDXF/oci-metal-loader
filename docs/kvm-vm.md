@@ -14,6 +14,26 @@ manages the resources, the display, USB forwarding, host-folder sharing and offl
 > display stack. The local console is `cage` + pixman + QEMU `-display sdl,gl=off` (software
 > rendering). GPU passthrough (`display.mode: vfio`) and TPM are **not implemented yet**.
 
+## When kvm-vm is the right tool
+
+kvm-vm pays for itself when the guest is **not a Linux kernel the loader can kexec**, or when you
+need the VM layer itself:
+
+- **Windows** — Edge browser VMs, Server eval VHD/VHDX, or a Windows you installed yourself.
+  Stock images carry no virtio drivers: set `disk.bus: sata` and `net.model: e1000e`; Windows 11
+  from a scratch install also wants a vTPM (later — the ready-made Edge VMs boot without one).
+- **BSD and other non-Linux kernels** (the `bsd` profile).
+- **Legacy/BIOS disks** — MBR, no ESP: the `legacy` profile (the kexec image types need UEFI+GPT).
+- **Disks you built or converted yourself** — any whole-disk raw/qcow2/vmdk/vdi/vhd(x).
+- **The VM layer**: USB forwarding (devd), secure boot, host-folder sharing (virtiofs), per-VM
+  snapshot trees, `--ephemeral`/`--ro` test boots.
+
+A Linux guest that a catalog already publishes does **not** need kvm-vm: take the lxd-vm route
+(`omloader images list --type vm`; `omloader pull lxc:ubuntu/noble --source ubuntu-releases --vm`)
+— native kexec boot, no add-on, no VM overhead. Rule of thumb: **container** for Linux services,
+**lxd-vm** for a full Linux system, **kvm-vm** for everything else; the README's "Best practices"
+compares the three.
+
 ## Profiles
 
 The image declares a `profile`, which selects a hardware preset (firmware, machine, CPU model, disk
@@ -60,14 +80,101 @@ catalog of VM disks — `omloader images list --type vm` browses it, and
 `omloader pull lxc:ubuntu/noble --source ubuntu-releases --vm` downloads the Ubuntu cloud qcow2
 (sha256-verified; CN mirrors in `sources.yaml`) and imports it as an lxd-vm image in one step. It
 boots natively (kexec hand-off): no QEMU, no add-on, no VM overhead. Keep kvm-vm for what no
-catalog publishes and for the VM layer itself: Windows (Edge browser VMs, Server eval VHD/VHDX —
-`--profile windows`, plus `disk.bus: sata` and `net.model: e1000e`, those images carry no virtio
-drivers; Windows 11 also wants a vTPM, later), BSD, legacy/BIOS, disks you built yourself, USB
-forwarding (devd), secure boot, virtiofs/SMB shares, vfio and TPM (later).
+catalog publishes and for the VM layer itself — see "When kvm-vm is the right tool" above and
+Recipe A below.
 
 The add-on (`kvm.sqfs`, see below) is built **on top of the loader's Debian trixie live base**
 (QEMU, OVMF, virtiofsd, cage + SDL; no Mesa/LLVM/GTK). A trimmed-down "mini" live base may already
 be missing some of those base libraries, so the add-on is only guaranteed against the full live ISO.
+
+### Recipe A — Windows from a ready-made disk
+
+Microsoft publishes pre-built Windows VM disks; nothing to install:
+
+- **Edge browser VMs** (<https://developer.microsoft.com/en-us/microsoft-edge/tools/vms/>):
+  Windows 10/11 as VMDK (Hyper-V) or VDI (VirtualBox), for browser testing.
+- **Windows Server eval** (Microsoft Evaluation Center): VHD/VHDX, 180-day eval disks.
+
+    omloader import kvm-vm Win11-Edge.vhdx --name win11 --profile windows --out /mnt/images
+
+Those images carry no virtio drivers, so put the disk and NIC on emulated hardware — extend the
+`kvm:` block in `<images>/win11/image.yaml`:
+
+    kvm:
+      profile: windows
+      firmware: uefi
+      disk:
+        bus: sata
+      net:
+        model: e1000e
+
+Then `omloader kvm run win11`. (The ready-made Edge VMs boot without a vTPM; a Windows 11 you
+install from a scratch ISO wants one — not in the MVP yet.)
+
+### Recipe B — install a guest yourself (Windows, BSD, Linux)
+
+Build the disk with any VM tooling (QEMU/KVM, VirtualBox, VMware, a real machine), then import the
+whole disk:
+
+1. Install as usual. For a UEFI guest boot the ISO with OVMF and keep the GPT+ESP layout — the
+   import probes the partition table to pick the firmware.
+2. Before exporting, trim/zero the free space so the image compresses well: `fstrim -av` (Linux)
+   or `sdelete -z` / `Optimize-Volume -ReTrim` (Windows).
+3. Export the **whole disk** as raw — or hand the tool's own format straight to the import, which
+   converts qcow2/vmdk/vdi/vhd(x) by itself:
+
+       qemu-img convert -O raw disk.qcow2 disk.raw            # QEMU
+       VBoxManage clonemedium disk.vdi disk.raw --format RAW  # VirtualBox
+       qemu-img convert -O raw disk.vmdk disk.raw             # VMware
+
+4. Import:
+
+       omloader import kvm-vm disk.raw --name NAME --profile windows --out /mnt/images \
+           [--vars /usr/share/OVMF/OVMF_VARS_4M.fd] [--compress]
+
+   `--vars` is optional: with it the image carries its own initial NVRAM
+   (`firmware/OVMF_VARS.base.fd`); without it the first UEFI boot seeds each snapshot's NVRAM from
+   the add-on's template (`/usr/share/OVMF/OVMF_VARS_4M.fd`, 540,672 bytes; the Debian `ovmf`
+   package carries the same file). `--compress` stores the base as `base.raw.sqfs` (zstd
+   squashfs, the `raw-squashfs` format of lxd-vm) — worth it on exFAT, which has no sparse files.
+
+### Recipe C — turn an existing disk into a kvm-vm image
+
+The importer sniffs the header and converts (`qemu-img convert -O raw`, free-space pre-flight):
+
+    omloader import kvm-vm noble-server-cloudimg-amd64.img --name noble-vm --profile linux --out /mnt/images
+
+For **Linux cloud images prefer the lxd-vm route** (above): cloud images expect cloud-init and
+`kvm run` ships no NoCloud seed, so the console stays locked through the ~2-minute datasource
+timeout. (If you must: boot once, GRUB `e`, append `init=/bin/bash`, set the root password — it
+lands in the COW layer.) Pick this recipe when you want a cloud disk *under the kvm-vm layer*
+(USB forwarding, shares, snapshots).
+
+### What the import writes
+
+    <images-root>/<name>/
+    ├── base.raw                  the whole disk, immutable (base.raw.sqfs with --compress)
+    ├── image.yaml                type + kvm: block
+    └── firmware/
+        └── OVMF_VARS.base.fd     optional, from --vars (initial UEFI NVRAM)
+
+`image.yaml` after a plain import:
+
+    name: win11
+    type: kvm-vm
+    format: raw            # raw-squashfs with --compress (then base: base.raw.sqfs, raw_size: N)
+    base: base.raw
+    snapshots:
+      mode: dm-snapshot
+    kvm:
+      profile: windows     # linux|windows|bsd|legacy|custom
+      firmware: uefi       # probed: GPT+ESP -> uefi, MBR -> bios
+
+That is all the import writes. Every other field of the `kvm:` block (`memory`, `cpu`, `disk`,
+`net`, `display`, `devices`, `shares`, `extra_disks`, `boot_order`, `qemu_args`, …) is optional
+and defaults to the profile preset / host defaults — add it by hand or via `guest_defaults` in
+`boot.yaml`. Snapshots then hang off the base as dm-snapshot COW nodes (next section); the base
+itself is never modified.
 
 ## Immutable image vs. mutable `.state` sidecars
 

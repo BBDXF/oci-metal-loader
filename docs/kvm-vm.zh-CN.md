@@ -14,6 +14,24 @@ Linux / Windows / BSD 客户机。客户机磁盘镜像由你提供,omloader 负
 > `cage` + pixman + QEMU `-display sdl,gl=off`(软件渲染)。GPU 直通(`display.mode: vfio`)与
 > TPM **尚未实现**。
 
+## 什么时候该用 kvm-vm
+
+kvm-vm 的价值在于:客户机**不是加载器能 kexec 的 Linux 内核**,或者你需要 VM 层本身:
+
+- **Windows** —— Edge browser VM、Server eval VHD/VHDX,或自己安装的 Windows。原版镜像不带
+  virtio 驱动:设 `disk.bus: sata` 与 `net.model: e1000e`;Win11 全新安装还要 vTPM(后续——
+  现成的 Edge VM 不需要)。
+- **BSD 等其他非 Linux 内核**(`bsd` 档案)。
+- **legacy/BIOS 磁盘** —— MBR、无 ESP:`legacy` 档案(kexec 镜像类型需要 UEFI+GPT)。
+- **自己制作或转换的磁盘** —— 任意整盘 raw/qcow2/vmdk/vdi/vhd(x)。
+- **VM 层本身**:USB 转发(devd)、安全启动、宿主文件夹共享(virtiofs)、每 VM 一棵快照树、
+  `--ephemeral`/`--ro` 试启动。
+
+目录里已发布的 Linux 客户机**不需要** kvm-vm:走 lxd-vm 路线(`omloader images list --type vm`;
+`omloader pull lxc:ubuntu/noble --source ubuntu-releases --vm`)——原生 kexec 启动,无扩展包、
+无 VM 开销。经验法则:Linux 服务用 **container**,完整 Linux 系统用 **lxd-vm**,其余用
+**kvm-vm**;三者对比见 README「最佳实践」。
+
 ## 档案 profile
 
 镜像声明一个 `profile`,它选定一组硬件预设(firmware、machine、CPU 型号、磁盘总线、网卡、VGA)。
@@ -55,14 +73,96 @@ kvm-vm **不会**替你下载或构建客户机。你自己用虚拟机工具(QE
 lxd-vm 路线已带一份 VM 磁盘目录——`omloader images list --type vm` 浏览,
 `omloader pull lxc:ubuntu/noble --source ubuntu-releases --vm` 一步下载 Ubuntu cloud qcow2
 (sha256 校验;CN 镜像站见 `sources.yaml`)并导入为 lxd-vm 镜像。它原生启动(kexec 交接):
-无 QEMU、无扩展包、无 VM 开销。kvm-vm 留给目录里没有的东西和 VM 层本身:Windows(Edge browser
-VM、Server eval VHD/VHDX——`--profile windows`,另设 `disk.bus: sata` 与 `net.model: e1000e`,
-这些镜像不带 virtio 驱动;Win11 还要 vTPM,后续)、BSD、legacy/BIOS、自己制作的磁盘、USB 转发
-(devd)、安全启动、virtiofs/SMB 共享、vfio 与 TPM(后续)。
+无 QEMU、无扩展包、无 VM 开销。kvm-vm 留给目录里没有的东西和 VM 层本身——见上文「什么时候该用
+kvm-vm」与下文配方 A。
 
 add-on(`kvm.sqfs`,见下)是**构建在 loader 的 Debian trixie live 基础上**的(QEMU、OVMF、virtiofsd、
 cage + SDL;无 Mesa/LLVM/GTK)。精简版 "mini" live 基础可能已经缺少其中一些基础库,因此 add-on
 只在完整 live ISO 上有保证。
+
+### 配方 A —— 现成 Windows 磁盘
+
+微软发布预装好的 Windows VM 磁盘,无需安装:
+
+- **Edge browser VMs**(<https://developer.microsoft.com/en-us/microsoft-edge/tools/vms/>):
+  Windows 10/11,Hyper-V 的 VMDK 或 VirtualBox 的 VDI,浏览器测试用。
+- **Windows Server eval**(Microsoft Evaluation Center):VHD/VHDX,180 天评估盘。
+
+    omloader import kvm-vm Win11-Edge.vhdx --name win11 --profile windows --out /mnt/images
+
+这些镜像不带 virtio 驱动,把磁盘和网卡放到仿真硬件上——扩展 `<images>/win11/image.yaml` 的
+`kvm:` 块:
+
+    kvm:
+      profile: windows
+      firmware: uefi
+      disk:
+        bus: sata
+      net:
+        model: e1000e
+
+然后 `omloader kvm run win11`。(现成 Edge VM 无 vTPM 也能启动;从 ISO 全新安装的 Windows 11
+要 vTPM——MVP 还没有。)
+
+### 配方 B —— 自己安装客户机(Windows、BSD、Linux)
+
+用任意虚拟机工具(QEMU/KVM、VirtualBox、VMware、真机)做好磁盘,再导入整盘:
+
+1. 正常安装。UEFI 客户机用 OVMF 引导 ISO,保留 GPT+ESP 布局——导入时探测分区表决定固件。
+2. 导出前先 trim/清零空闲空间,镜像才好压缩:Linux `fstrim -av`,Windows `sdelete -z` 或
+   `Optimize-Volume -ReTrim`。
+3. 导出**整盘**为 raw——或者直接把工具自己的格式交给导入器,它会自行转换
+   qcow2/vmdk/vdi/vhd(x):
+
+       qemu-img convert -O raw disk.qcow2 disk.raw            # QEMU
+       VBoxManage clonemedium disk.vdi disk.raw --format RAW  # VirtualBox
+       qemu-img convert -O raw disk.vmdk disk.raw             # VMware
+
+4. 导入:
+
+       omloader import kvm-vm disk.raw --name NAME --profile windows --out /mnt/images \
+           [--vars /usr/share/OVMF/OVMF_VARS_4M.fd] [--compress]
+
+   `--vars` 可选:带上时镜像自带初始 NVRAM(`firmware/OVMF_VARS.base.fd`);不带时,首次 UEFI
+   启动会用 add-on 的模板(`/usr/share/OVMF/OVMF_VARS_4M.fd`,540,672 字节;Debian `ovmf` 包
+   里有同名文件)为每个快照播种 NVRAM。`--compress` 把基础盘存为 `base.raw.sqfs`(zstd
+   squashfs,即 lxd-vm 的 `raw-squashfs` 格式)——exFAT 没有稀疏文件,值得用。
+
+### 配方 C —— 把现成磁盘变成 kvm-vm 镜像
+
+导入器嗅探文件头并转换(`qemu-img convert -O raw`,带剩余空间预检):
+
+    omloader import kvm-vm noble-server-cloudimg-amd64.img --name noble-vm --profile linux --out /mnt/images
+
+**Linux 云镜像优先走 lxd-vm 路线**(见上):云镜像假设有 cloud-init,而 `kvm run` 没有
+NoCloud seed,控制台会在约 2 分钟的数据源超时期间锁住。(实在要用:启动一次,GRUB 按 `e`,
+追加 `init=/bin/bash`,设 root 密码——落在 COW 层里。)需要把云盘放到 *kvm-vm 层* 下
+(USB 转发、共享、快照)时再用本配方。
+
+### 导入写出什么
+
+    <images-root>/<name>/
+    ├── base.raw                  整盘,不可变(--compress 时为 base.raw.sqfs)
+    ├── image.yaml                类型 + kvm: 块
+    └── firmware/
+        └── OVMF_VARS.base.fd     可选,来自 --vars(初始 UEFI NVRAM)
+
+普通导入后的 `image.yaml`:
+
+    name: win11
+    type: kvm-vm
+    format: raw            # --compress 时为 raw-squashfs(此时 base: base.raw.sqfs、raw_size: N)
+    base: base.raw
+    snapshots:
+      mode: dm-snapshot
+    kvm:
+      profile: windows     # linux|windows|bsd|legacy|custom
+      firmware: uefi       # 探测:GPT+ESP -> uefi,MBR -> bios
+
+这就是导入写入的全部内容。`kvm:` 块其余字段(`memory`、`cpu`、`disk`、`net`、`display`、
+`devices`、`shares`、`extra_disks`、`boot_order`、`qemu_args`……)都可选,默认来自档案预设/
+宿主默认——手工添加或经 `boot.yaml` 的 `guest_defaults`。快照随后以 dm-snapshot COW 节点挂在
+base 上(见下节);base 本身永不修改。
 
 ## 不可变镜像 vs 可变的 `.state` 侧车
 
