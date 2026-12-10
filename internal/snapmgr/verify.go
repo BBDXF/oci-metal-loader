@@ -128,7 +128,7 @@ func (s *Store) Verify(o VerifyOptions) []Problem {
 	}
 	ents, _ := os.ReadDir(s.dir())
 	for _, e := range ents {
-		if !known[e.Name()] {
+		if !known[e.Name()] && e.Name() != "base.verified" { // kvm-vm verification stamp (internal/kvm.BaseVerifiedRel)
 			add("", "orphan layer %s (not in tree.json)", filepath.Join(s.dir(), e.Name()))
 		}
 	}

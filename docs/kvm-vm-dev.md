@@ -49,3 +49,7 @@ L6 的端到端一次通过,在**远端**(nested KVM)运行。外层 QEMU 引导
 - 依赖产物:`out/omloader.iso`(`make iso-remote`)、`out/kvm.sqfs`、`out/fixture-{vmlinuz,initrd.img}`(`make fixture`)、静态 busybox(`apt install busybox-static`);宿主允许时用嵌套 KVM,否则外层 QEMU 也退回 TCG(内层更慢)。
 - 客机由 `test/make-kvm-guest.sh` 构建:fixture 内核 + (fixture initramfs 拼上一个含静态 busybox 与 `test/kvm/guest-init` 的迷你 cpio)+ 64 MiB 空 raw 盘 → `out/kvm-guest/{vmlinuz,initrd.img,base.raw}`。
 - loader 内钩子 `test/kvm/hook.sh` 与外层脚本经串口日志的 `E2EKVM:<MARK>` 行通信(外层 QMP:screendump、device_add/del、system_powerdown);Env:`SKIP_PAYLOAD=1`(复用 `out/omloader-payload.cpio.gz`)、`TIMEOUT`(默认 420 s)。
+- 显示栈结论(e2e 实测):无 Mesa 时 SDL2 的 **Wayland 后端**在 cage 下会挂死(libdecor 无插件)/段错误(GL 窗口重建),因此 QEMU 的 SDL 走 **cage 自带的 Xwayland + `SDL_VIDEODRIVER=x11`**;add-on 带 `xwayland`、`xkbcomp`、`libgl1/libglx0`(glvnd 薄库,非 Mesa)。
+- 电源键:启动器在 VM 期间持有 logind `handle-power-key` inhibitor,否则宿主 loader 会被 logind 关机;键由启动器的 evdev 监听转成客机 `system_powerdown`。
+- xHCI:`usb-kbd`/`usb-tablet` 固定在最高两个端口(`devd.ReservedTop`),占位符只用其余端口(否则 `usb port N not found (in use?)`)。
+- 典型耗时:`make e2e-kvm` ≈ 160 s(嵌套 KVM)。
