@@ -60,9 +60,15 @@ losetup -r -f --show --direct-io=on \$M/base.raw; echo \"DIO_ON_RC=\$?\"
 echo '--- plain losetup on the same file (must work):'
 L=\$(losetup -r -f --show \$M/base.raw); echo \"PLAIN_RC=\$?\"
 [ -n \"\$L\" ] && losetup -d \"\$L\"
-umount \$M 2>/dev/null; rmdir \$M; echo DIO_PROBE_DONE"
+# cleanup: a plain umount can leave the mount busy (the loop on the inner file); lazy-umount
+# and then detach every loop still referencing the probe paths, or post_dm flags the leak
+umount \$M 2>/dev/null || umount -l \$M 2>/dev/null
+sleep 1
+losetup -a 2>/dev/null | grep -E \"$IMG/base.raw.sqfs|\$M/\" | cut -d: -f1 | while read -r d; do losetup -d \"\$d\" 2>/dev/null; done
+rmdir \$M 2>/dev/null
+echo DIO_PROBE_DONE"
 # ---- input topology (the hotkey path): devd watches the keyboard event nodes of the LIVE loader system ----
-tsh pre_input "grep -B1 -A4 -iE 'AT Keyboard|Power Button' /proc/bus/input/devices | grep -E 'Name:|Handlers:'; echo ---; ls -l /dev/input/ | head -12"
+tsh pre_input "grep -B1 -A4 -iE 'Keyboard|Power Button' /proc/bus/input/devices | grep -E 'Name:|Handlers:'; echo ---; ls -l /dev/input/ | head -12"
 # ---- virtiofs share dir + probe file (the guest reads it and writes guest-write back) ----
 mkdir -p /mnt/images/omloader/share && echo OMLSHARE-PROBE-OK > /mnt/images/omloader/share/share-probe
 tsh pre_fmt "grep -E 'format:|raw_size:|shares:|secure_boot' $IMG/image.yaml"
@@ -134,11 +140,11 @@ sed -i '/^  firmware: uefi/a\  secure_boot: true' $IMG/image.yaml
 tsh sb_cfg "grep -n -A1 -E 'firmware|secure_boot' $IMG/image.yaml | head -4"
 # fresh NVRAM seed so the SB run gets the ms template (not an inherited non-SB state)
 rm -rf $SNAP/*.state
-tsh sb_templates "ls -l /usr/share/OVMF/OVMF_CODE_4M.secboot.fd /usr/share/OVMF/OVMF_VARS_4M.ms.fd 2>&1; sha256sum /usr/share/OVMF/OVMF_VARS_4M.ms.fd 2>/dev/null | cut -c1-76"
+tsh sb_templates "ls -l /usr/share/OVMF/OVMF_CODE_4M.secboot.fd /usr/share/OVMF/OVMF_VARS_4M.ms.fd 2>&1; sha256sum /usr/share/OVMF/OVMF_VARS_4M.ms.fd 2>/dev/null"
 startvm runSB
 # NVRAM is seeded during Prepare, before qemu starts: catch its sha before the guest writes variables
 for i in $(seq 1 90); do ls $SNAP/*.state/OVMF_VARS.fd >/dev/null 2>&1 && break; sleep 0.5; done
-tsh sb_nvram_seed "sha256sum $SNAP/*.state/OVMF_VARS.fd 2>/dev/null | cut -c1-76"
+tsh sb_nvram_seed "sha256sum $SNAP/*.state/OVMF_VARS.fd 2>/dev/null"
 if guestwait runSB 150; then m GUEST_UPSB; else m GUEST_UPSB_TIMEOUT; fi
 tsh sb_args "tr '\\0' '\\n' < /proc/\$(cat $RUN/qemu.pid)/cmdline | grep -E 'smm=|cfi.pflash01|if=pflash' | head -6"
 m RUNSB_STOPPING
