@@ -81,9 +81,17 @@ func TestNamedMirrorFirstThenOfficial(t *testing.T) {
 		t.Fatal(err, hOff, hMir)
 	}
 	// dead named mirror: falls back to the official server
+	var log strings.Builder
 	f = withServers(t, off.URL, "m", map[string]config.Mirror{"m": {URL: deadURL()}})
+	f.Warn, f.Verbose = &log, true
 	if _, err := f.Blob(context.Background(), "f.bin", sum(payload), 0); err != nil || hOff == 0 {
 		t.Fatal(err, hOff)
+	}
+	// the log says where each download came from and that the failed mirror did no harm
+	for _, w := range []string{"info: downloading f.bin", "from m (", "warning: download from m (", "no harm done: the same file is fetched from official next", "from official ("} {
+		if !strings.Contains(log.String(), w) {
+			t.Errorf("log lacks %q:\n%s", w, log.String())
+		}
 	}
 	// --mirror override + unknown name
 	if err := f.SetMirror("official"); err != nil {

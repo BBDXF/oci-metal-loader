@@ -579,10 +579,16 @@ func (m *Model) drawStorage(c *Canvas) {
 	}
 	rows := [][2]string{{"kind", s.Kind}, {"path", s.Path}, {"host fs", s.HostFS}}
 	if s.Kind == "store-file" {
-		rows = append(rows, [2]string{"file size", human(s.Size) + " (allocated " + human(s.Alloc) + ")"},
-			[2]string{"ext4 state", s.State}, [2]string{"attached", fmt.Sprint(s.Attached)})
+		rows = append(rows, [2]string{"file size", human(s.Size) + " (allocated " + human(s.Alloc) + ")"})
+		if s.HostFree > 0 {
+			rows = append(rows, [2]string{"host free", human(s.HostFree) + " on the partition holding the store file"})
+		}
+		rows = append(rows, [2]string{"ext4 state", s.State}, [2]string{"attached", fmt.Sprint(s.Attached)})
 	}
 	rows = append(rows, [2]string{"fs free", fmt.Sprintf("%s of %s (%.1f%%)", human(s.Free), human(s.Total), s.FreePct)})
+	if s.Used > 0 {
+		rows = append(rows, [2]string{"omloader uses", human(s.Used) + " (images, cache and data on the root disk)"})
+	}
 	y := 3
 	for _, r := range rows {
 		c.Put(2, y, fmt.Sprintf("%-12s %s", r[0], trunc(r[1], m.W-18)), StNormal)
@@ -661,6 +667,9 @@ func (m *Model) drawOp(c *Canvas) {
 		c.Box(1, 3, m.W-2, 5, m.Th, pst)
 		c.Put(3, 4, trunc(mark+" "+verdict+"  "+L.OpElapsed+" "+clock(o.Elapsed(m.Now())), m.W-6), pst)
 		detail := L.OpSuccessText
+		if n := opWarnings(lines); err == nil && n > 0 {
+			detail = fmt.Sprintf(L.OpSuccessWarn, n)
+		}
 		if err != nil {
 			detail = err.Error()
 		}
@@ -692,11 +701,7 @@ func (m *Model) drawOp(c *Canvas) {
 	}
 	for i := top; i < bottom; i++ {
 		l := lines[i]
-		s := StNormal
-		if strings.HasPrefix(l, L.Error) {
-			s = StErr
-		}
-		c.Put(1, y0+i-top, trunc(l, m.W-3), s)
+		c.Put(1, y0+i-top, trunc(l, m.W-3), opLineStyle(l))
 	}
 	m.drawScroll(c, m.W-1, y0, vis, len(lines), top)
 }
@@ -868,4 +873,31 @@ func shortVer(v string) string {
 		return v[:i]
 	}
 	return v
+}
+
+// opLineStyle colours an operation log line by its prefix: warnings yellow, errors red,
+// explanatory info/notes dim, the pull:/import: progress steps bold.
+func opLineStyle(l string) Style {
+	switch {
+	case strings.HasPrefix(l, L.Error), strings.HasPrefix(l, "error:"):
+		return StErr
+	case strings.HasPrefix(l, "warning:"):
+		return StWarn
+	case strings.HasPrefix(l, "info:"), strings.HasPrefix(l, "note:"):
+		return StDim
+	case strings.HasPrefix(l, "pull:"), strings.HasPrefix(l, "import:"):
+		return StBold
+	}
+	return StNormal
+}
+
+// opWarnings counts the "warning:" lines of an operation log.
+func opWarnings(lines []string) int {
+	n := 0
+	for _, l := range lines {
+		if strings.HasPrefix(l, "warning:") {
+			n++
+		}
+	}
+	return n
 }

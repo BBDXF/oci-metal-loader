@@ -73,6 +73,8 @@ type StoreStatus struct {
 	Size, Alloc int64
 	Total, Free int64
 	FreePct     float64
+	Used        int64 // disk space used by omloader's own data (images, cache, data[, snapshots]); 0 = unknown
+	HostFree    int64 // store-file: free space of the host partition holding the store file; 0 = unknown
 	MinFreePct  int
 	State       string // clean | dirty | ...
 	Attached    bool

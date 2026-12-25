@@ -581,6 +581,9 @@ func (s *realSvc) Catalog(ctx context.Context, source string, f tui.Filter) ([]t
 	if err != nil {
 		return nil, err
 	}
+	// Loading a catalog is a lookup, not a download: give up after a bounded time instead of retrying every server for minutes.
+	ctx, cancelCat := context.WithTimeout(ctx, catalogDeadline(c))
+	defer cancelCat()
 	cat, err := fe.Catalog(ctx)
 	if err != nil {
 		return nil, err
@@ -676,6 +679,13 @@ func (s *realSvc) Store() (tui.StoreStatus, error) {
 		st.Total, st.Free, st.FreePct = int64(t), int64(f), pct
 	}
 	st.Path = s.snapRoot
+	if c, err := s.cfg(); err == nil {
+		dirs := []string{s.imagesRoot, s.dataRoot, c.Cache.Path}
+		if s.env["STOREFILE"] == "" && s.env["SNAPDEV"] == "" {
+			dirs = append(dirs, s.snapRoot) // on the root disk; a separate store has its own numbers
+		}
+		st.Used = dirAllocated(dirs...)
+	}
 	switch {
 	case s.env["STOREFILE"] != "":
 		st.Kind, st.Path = "store-file", s.env["STOREFILE"]
@@ -683,6 +693,9 @@ func (s *realSvc) Store() (tui.StoreStatus, error) {
 			st.HostFS, st.Size, st.Alloc, st.State, st.Attached = i.HostFS, i.Size, i.Allocated, i.SB.StateName(), len(i.LoopDevs) > 0
 		} else {
 			st.Notes = append(st.Notes, err.Error())
+		}
+		if _, free, err := snapmgr.RealStatfs(filepath.Dir(st.Path)); err == nil {
+			st.HostFree = int64(free) // the store file lives on the host partition: its free space bounds the store
 		}
 	case s.env["SNAPDEV"] != "":
 		st.Kind, st.Path = "partition", s.env["SNAPDEV"]+" -> "+s.snapRoot
@@ -794,3 +807,15 @@ func (s *realSvc) Settings() ([]string, error) {
 func fileExists(p string) bool { _, err := os.Stat(p); return err == nil }
 
 var _ tui.Service = (*realSvc)(nil)
+
+// catalogDeadline bounds one catalog load in the TUI: a few network timeouts (at least 30 s, at most 90 s).
+func catalogDeadline(c *config.Config) time.Duration {
+	d := time.Duration(c.Network.TimeoutSec) * 3 * time.Second
+	if d < 30*time.Second {
+		d = 30 * time.Second
+	}
+	if d > 90*time.Second {
+		d = 90 * time.Second
+	}
+	return d
+}
