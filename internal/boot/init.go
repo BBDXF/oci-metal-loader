@@ -29,6 +29,7 @@ const (
 	FKeymap   = "keymap"
 	FUser     = "user"
 	FPassword = "password"
+	FVMDisk   = "disk" // VM images only: the virtual root disk size ("20G"; keep = the image's own size)
 )
 
 // Source labels shown next to each field of the init form.
@@ -51,6 +52,7 @@ type InitState struct {
 	Keep     []string `json:"keep,omitempty"`
 	RTC      string   `json:"rtc"` // utc | localtime
 	Time     string   `json:"time,omitempty"`
+	VMDisk   string   `json:"vm_disk,omitempty"` // lxd-vm: the virtual root disk size the confirmed wizard chose ("20G"; "keep" = the image's own size)
 }
 
 func (s InitState) keep(k string) bool {
@@ -65,6 +67,7 @@ func (s InitState) keep(k string) bool {
 // Hash fingerprints the state (without its timestamp).
 func (s InitState) Hash() string {
 	s.Time = ""
+	s.VMDisk = "" // the disk size is not part of the guest's identity (no cloud-init re-run when it changes)
 	b, _ := json.Marshal(s)
 	h := sha256.Sum256(b)
 	return hex.EncodeToString(h[:8])
@@ -73,6 +76,26 @@ func (s InitState) Hash() string {
 // ImageHints says which of the init fields the image itself defines (from its LXD metadata.yaml templates, see imgimport).
 type ImageHints struct {
 	Templates []string // guest paths templated by the image: /etc/hostname, /var/lib/cloud/seed/..., ...
+	// IsVM marks a VM image whose root disk can be grown (lxd-vm): the form gets the disk row. VMDisk is the effective
+	// default shown in that row; VMDiskOwn when image.yaml sets vm_root_size (then an unchanged row is a Keep).
+	IsVM      bool
+	VMDisk    string
+	VMDiskOwn bool
+}
+
+// InitHints builds the ImageHints of an image: its LXD templates plus the VM machine row data (the disk row is for lxd-vm,
+// whose root the loader grows via vm_root_size; the kvm-vm add-on has its own image.yaml `kvm:` spec and no grow).
+func InitHints(c *config.Config, img config.Image) ImageHints {
+	h := ImageHints{Templates: img.LXDTemplates}
+	if img.Type == "lxd-vm" {
+		h.IsVM = true
+		if v := strings.TrimSpace(img.VMRootSize); v != "" {
+			h.VMDisk, h.VMDiskOwn = v, true
+		} else {
+			h.VMDisk = strings.TrimSpace(c.GuestDefaults.VMRootSize)
+		}
+	}
+	return h
 }
 
 func (h ImageHints) has(prefix string) bool {
@@ -110,7 +133,7 @@ func InitPrefill(c *config.Config, hints ImageHints, image string) []InitField {
 		}
 		return SrcDefault
 	}
-	return []InitField{
+	rows := []InitField{
 		{FTimezone, or(g.Timezone, "Asia/Shanghai"), src(hints.has("/etc/timezone") || hints.has("/etc/localtime"))},
 		{FHostname, host, src(hints.has("/etc/hostname"))},
 		{FLocale, or(g.Locale, "en_US.UTF-8"), src(hints.has("/etc/locale.conf") || hints.has("/etc/default/locale"))},
@@ -118,6 +141,23 @@ func InitPrefill(c *config.Config, hints ImageHints, image string) []InitField {
 		{FUser, user, SrcDefault},
 		{FPassword, pw, SrcDefault},
 	}
+	return vmRows(rows, hints)
+}
+
+// vmRows appends the VM machine rows (the disk row) to the prefill.
+func vmRows(rows []InitField, hints ImageHints) []InitField {
+	if !hints.IsVM {
+		return rows
+	}
+	disk := hints.VMDisk
+	if disk == "" {
+		disk = config.DefaultVMRootSize
+	}
+	src := SrcDefault
+	if hints.VMDiskOwn {
+		src = SrcImage
+	}
+	return append(rows, InitField{FVMDisk, disk, src})
 }
 
 // MergeInit turns the (possibly edited) form rows into the state: an unchanged row whose source is the image goes to Keep.
@@ -144,9 +184,25 @@ func MergeInit(prefill, edited []InitField, rtc string) InitState {
 			st.User = v
 		case FPassword:
 			st.Password = v
+		case FVMDisk:
+			st.VMDisk = v
 		}
 	}
 	return st
+}
+
+// InitHostname resolves the hostname a boot writes for a guest from the confirmed init: VM images always take the wizard's
+// hostname (the /etc/hostname an LXD VM image provides is a template only LXD/Incus fills, so the guest would otherwise keep
+// its build-time name or fall back to localhost); containers keep the image's own when the wizard row was left on it (Keep).
+// current is returned when the init has no hostname of its own, or a container keeps the image value.
+func (s InitState) InitHostname(current string, isVM bool) string {
+	if s.Hostname == "" {
+		return current
+	}
+	if isVM || !s.keep(FHostname) {
+		return s.Hostname
+	}
+	return current
 }
 
 // InitFromFields is MergeInit without an edit: the prefilled values are accepted as they are.
@@ -215,11 +271,17 @@ func DetectGuest(root string, hints ImageHints) GuestCaps {
 	return GuestCaps{CloudInit: ci, Systemd: isSystemd(root)}
 }
 
-// NoCloudSeed renders the NoCloud user-data and meta-data for the state.
-func NoCloudSeed(s InitState) (userData, metaData string) {
+// NoCloudNetworkConfig is the NoCloud network-config: DHCP on every ethernet NIC. LXD/Incus VM images ship no network
+// configuration of their own, so without it the guest has no network at all.
+const NoCloudNetworkConfig = "version: 2\nethernets:\n  all:\n    match:\n      name: \"e*\"\n    dhcp4: true\n"
+
+// NoCloudSeed renders the NoCloud user-data and meta-data for the state. vm: a VM image always gets the hostname, even when
+// the wizard row was left on what "the image provides" (Keep): for an LXD VM image that is a template LXD fills, which
+// nothing else ever does.
+func NoCloudSeed(s InitState, vm bool) (userData, metaData string) {
 	var b strings.Builder
 	b.WriteString("#cloud-config\n")
-	if !s.keep(FHostname) {
+	if vm || !s.keep(FHostname) {
 		fmt.Fprintf(&b, "hostname: %s\nmanage_etc_hosts: true\n", s.Hostname)
 	}
 	if !s.keep(FTimezone) {
@@ -234,9 +296,34 @@ func NoCloudSeed(s InitState) (userData, metaData string) {
 	return b.String(), fmt.Sprintf("instance-id: omloader-%s\nlocal-hostname: %s\n", s.Hash(), s.Hostname)
 }
 
+// guestHasOwnNetConfig reports whether the guest root configures its own network (netplan /etc/netplan/*.yaml|*.yml or
+// systemd-networkd /etc/systemd/network/*.network). The NoCloud network-config is only written when it does not: a guest
+// with its own config must not be overridden.
+func guestHasOwnNetConfig(root string) bool {
+	for _, d := range []struct{ dir, ext string }{
+		{"/etc/netplan", ".yaml"}, {"/etc/netplan", ".yml"}, {"/etc/systemd/network", ".network"},
+	} {
+		hp, err := ResolveInRoot(root, d.dir)
+		if err != nil {
+			continue
+		}
+		ents, err := os.ReadDir(hp)
+		if err != nil {
+			continue
+		}
+		for _, e := range ents {
+			if !e.IsDir() && strings.HasSuffix(e.Name(), d.ext) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // ApplyInit writes the confirmed init into the guest root (idempotent: the marker holds the state hash). The hostname and the
-// account are handled by the adapter / provisioner; this writes time zone, locale, keymap, the RTC mode and the cloud-init seed.
-func ApplyInit(root string, s InitState, caps GuestCaps, warn io.Writer) error {
+// account are handled by the adapter / provisioner; this writes time zone, locale, keymap, the RTC mode and the cloud-init
+// seed (user-data, meta-data and -- when the guest has no network config of its own -- network-config). vm: see NoCloudSeed.
+func ApplyInit(root string, s InitState, caps GuestCaps, vm bool, warn io.Writer) error {
 	if m, _ := readGuest(root, InitMarker); strings.TrimSpace(m) == s.Hash() {
 		return nil
 	}
@@ -269,9 +356,12 @@ func ApplyInit(root string, s InitState, caps GuestCaps, warn io.Writer) error {
 	}
 	do(W("/etc/adjtime", "0.0 0 0\n0\n"+mode+"\n"))
 	if caps.CloudInit {
-		ud, md := NoCloudSeed(s)
+		ud, md := NoCloudSeed(s, vm)
 		do(W("/var/lib/cloud/seed/nocloud/user-data", ud))
 		do(W("/var/lib/cloud/seed/nocloud/meta-data", md))
+		if !guestHasOwnNetConfig(root) {
+			do(W("/var/lib/cloud/seed/nocloud/network-config", NoCloudNetworkConfig))
+		}
 	}
 	if len(errs) > 0 {
 		return fmt.Errorf("first-boot init: %v", errs[0])

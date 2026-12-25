@@ -168,12 +168,13 @@ func runBoot(args []string, out, errw io.Writer) int {
 	if res.Image.Type == "kvm-vm" {
 		return kvm.RunBoot(kvm.BootArgs{Image: *image, Snapshot: *snap, Ephemeral: *eph, DryRun: *dry, RO: *ro, ConfigPath: *cfg, ImagesRoot: *ir, SnapRoot: *sr, ImageCfg: res.Image}, out, errw)
 	}
-	ini, skipInit, err := boot.ResolveInit(&res.Config, boot.ImageHints{Templates: res.Image.LXDTemplates}, *image, dir,
+	hints := boot.InitHints(&res.Config, *res.Image)
+	ini, skipInit, err := boot.ResolveInit(&res.Config, hints, *image, dir,
 		*acceptDefaults || kernelArg("omloader.init") == "accept", *dry)
 	if err != nil {
 		return fail(err)
 	}
-	o := boot.Options{Init: ini, SkipInit: skipInit, Hints: boot.ImageHints{Templates: res.Image.LXDTemplates}, Image: *image, Snapshot: *snap, ImagesRoot: *ir, SnapRoot: *sr,
+	o := boot.Options{Init: ini, SkipInit: skipInit, Hints: hints, Image: *image, Snapshot: *snap, ImagesRoot: *ir, SnapRoot: *sr,
 		Shell: *shell, DryRun: *dry, NoKexec: *nok, Ephemeral: *eph, RO: *ro, NoInject: *noInj, DataRoot: *dataRoot, Global: *cfg, Out: out, Warn: errw}
 	plan, err := boot.BuildPlan(o, res, dir)
 	if err != nil {

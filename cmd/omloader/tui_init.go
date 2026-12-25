@@ -15,7 +15,7 @@ func (s *realSvc) initFields(image string) (*config.Config, []boot.InitField, er
 	if err != nil {
 		return nil, nil, err
 	}
-	return &res.Config, boot.InitPrefill(&res.Config, boot.ImageHints{Templates: res.Image.LXDTemplates}, image), nil
+	return &res.Config, boot.InitPrefill(&res.Config, boot.InitHints(&res.Config, *res.Image), image), nil
 }
 
 // InitNeeded implements tui.Initer: the image has no confirmed first-boot init (and the policy is not skip/accept-defaults).

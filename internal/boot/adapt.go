@@ -232,7 +232,8 @@ func Adapt(in AdaptInput) (bool, error) {
 		return false, fmt.Errorf("console/users adapter: %w", err)
 	}
 	if in.Init != nil {
-		if err := ApplyInit(in.Root, *in.Init, DetectGuest(in.Root, in.Hints), warn); err != nil {
+		// containers (overlay boot): the hostname Keep semantics stay; the cloud-init seed carries the rest
+		if err := ApplyInit(in.Root, *in.Init, DetectGuest(in.Root, in.Hints), false, warn); err != nil {
 			fmt.Fprintf(warn, "warning: %v\n", err)
 		}
 	}

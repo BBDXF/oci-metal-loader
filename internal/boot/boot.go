@@ -136,6 +136,12 @@ func BuildPlan(o Options, res *config.Resolved, imageDir string) (*Plan, error) 
 		if werr != nil {
 			return nil, fmt.Errorf("vm_root_size: %w", werr)
 		}
+		if o.Init != nil && strings.TrimSpace(o.Init.VMDisk) != "" {
+			// the confirmed wizard's disk row wins over the config ("" / keep = the image's own size)
+			if want, werr = config.ParseVMRootSize(o.Init.VMDisk); werr != nil {
+				return nil, fmt.Errorf("disk %q (first-boot init): %w", o.Init.VMDisk, werr)
+			}
+		}
 		p.GrowSectors = GrowSectors(bst.Size(), want)
 	}
 	p.TreePath = filepath.Join(o.SnapRoot, o.Image, "tree.json")
@@ -482,14 +488,15 @@ func Execute(o Options, res *config.Resolved, p *Plan, r Runner) (string, error)
 		rtv := config.EffectiveRuntime(res.Config.GuestDefaults, img.Runtime)
 		if o.Init != nil {
 			rtv = o.Init.ApplyRuntime(rtv)
-			if !o.Init.keep(FHostname) && o.Init.Hostname != "" {
-				hostName = o.Init.Hostname
-			}
+			// VM images always take the wizard's hostname: the /etc/hostname an LXD VM image provides is a template
+			// only LXD/Incus fills, so the guest would keep its build-time name (or fall back to localhost).
+			isVMBoot := img.Type == "lxd-vm" || img.Type == config.TypeKVMVM
+			hostName = o.Init.InitHostname(hostName, isVMBoot)
 		}
 		ProvisionVMGuest(r, mnt, rtv, res.Config.Boot.VMFixESPFstab, hostName, out, warn)
 		if o.Init != nil {
 			if _, err := r.Run("mount", "-o", "remount,rw", mnt); err == nil {
-				if err := ApplyInit(mnt, *o.Init, DetectGuest(mnt, o.Hints), warn); err != nil {
+				if err := ApplyInit(mnt, *o.Init, DetectGuest(mnt, o.Hints), true, warn); err != nil {
 					fmt.Fprintf(warn, "warning: %v\n", err)
 				}
 			}

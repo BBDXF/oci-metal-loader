@@ -3,6 +3,8 @@ package boot
 import (
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 
@@ -18,14 +20,56 @@ const ESPFstabMarker = "/var/lib/omloader/esp-fstab-fixed"
 // HostnameMarker records the hostname the loader set in this layer.
 const HostnameMarker = "/var/lib/omloader/hostname"
 
+// VMAgentMaskMarker is written once the guest agents have been masked in this layer.
+const VMAgentMaskMarker = "/var/lib/omloader/agent-masked"
+
+// agentUnits are the Incus/LXD guest agents LXD VM images ship. With no Incus agent drive / 9p share (plain QEMU or a
+// kexec boot) they fail and restart every few seconds (log spam); nothing here uses them, so they are masked.
+var agentUnits = []string{"incus-agent.service", "lxd-agent.service"}
+
+// MaskVMAgents masks the agent units present in the guest root (systemd only): /etc/systemd/system/<unit> -> /dev/null,
+// which wins over any enable. Units the image does not ship are left alone; an existing /etc entry (mask or override)
+// is kept. It returns how many units were masked.
+func MaskVMAgents(mnt string) (int, error) {
+	if !isSystemd(mnt) {
+		return 0, nil
+	}
+	dir, err := walkInRoot(mnt, "/etc/systemd/system", true)
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, u := range agentUnits {
+		found := false
+		for _, d := range []string{"/usr/lib/systemd/system", "/lib/systemd/system"} {
+			if guestExists(mnt, d+"/"+u) {
+				found = true
+				break
+			}
+		}
+		if !found {
+			continue
+		}
+		if _, err := os.Lstat(filepath.Join(dir, u)); err == nil {
+			continue // already masked (symlink) or an /etc override
+		}
+		if err := guestSymlink(mnt, "/etc/systemd/system/"+u, "/dev/null"); err != nil {
+			return n, err
+		}
+		n++
+	}
+	return n, nil
+}
+
 // ProvisionVMGuest prepares the mounted root of an lxd-vm guest (mnt = root partition of the FINAL dm-snapshot device, so writes land in the
 // live COW layer and the base is never touched):
 //   - default accounts (users, root password, sudoers, getty autologin, sshd password login; see config.EffectiveRuntime), once per layer
 //     (VMProvisionMarker);
 //   - when host != "": the guest hostname (/etc/hostname + /etc/hosts, SetGuestHostname), once per layer and name (HostnameMarker holds the name);
-//   - when fixESP: the guest's /boot/efi fstab entry becomes nofail (FixESPFstab), once per layer (ESPFstabMarker), independent of the accounts.
+//   - when fixESP: the guest's /boot/efi fstab entry becomes nofail (FixESPFstab), once per layer (ESPFstabMarker), independent of the accounts;
+//   - on a systemd guest: incus-agent/lxd-agent masked (MaskVMAgents), once per layer (VMAgentMaskMarker).
 //
-// Both are done once per live layer, so later changes in the guest survive and a fresh layer (revert, ephemeral boot) is handled again.
+// All are done once per live layer, so later changes in the guest survive and a fresh layer (revert, ephemeral boot) is handled again.
 // Best effort: every failure is logged and the boot continues. mnt is left mounted read-write; the caller unmounts it.
 func ProvisionVMGuest(r Runner, mnt string, rt config.Runtime, fixESP bool, host string, out, warn io.Writer) {
 	if out == nil {
@@ -42,7 +86,8 @@ func ProvisionVMGuest(r Runner, mnt string, rt config.Runtime, fixESP bool, host
 		m, _ := readGuest(mnt, HostnameMarker)
 		doHost = strings.TrimSpace(m) != host
 	}
-	if !doAcc && !doESP && !doHost {
+	doAgent := isSystemd(mnt) && !guestExists(mnt, VMAgentMaskMarker)
+	if !doAcc && !doESP && !doHost && !doAgent {
 		fmt.Fprintln(out, "OMLOADER: VM guest provisioning: nothing to do (already done in this layer, or nothing configured)")
 		return
 	}
@@ -70,6 +115,15 @@ func ProvisionVMGuest(r Runner, mnt string, rt config.Runtime, fixESP bool, host
 		} else {
 			guestWrite(mnt, ESPFstabMarker, []byte("omloader esp fstab\n"), 0o644)
 			fmt.Fprintf(out, "OMLOADER: VM guest /boot/efi fstab entry nofail (changed=%v)\n", changed)
+		}
+	}
+	if doAgent {
+		n, err := MaskVMAgents(mnt)
+		if err != nil {
+			fmt.Fprintf(warn, "warning: VM guest agent mask failed: %v (the guest boots anyway)\n", err)
+		} else {
+			guestWrite(mnt, VMAgentMaskMarker, []byte("omloader agent mask\n"), 0o644)
+			fmt.Fprintf(out, "OMLOADER: VM guest agents masked (%d of %d units)\n", n, len(agentUnits))
 		}
 	}
 	r.Run("sync")

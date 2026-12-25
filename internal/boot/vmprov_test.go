@@ -265,3 +265,56 @@ func TestAdaptHostname(t *testing.T) {
 		t.Errorf("keep: %v %q", err, rf(r, "etc/hostname"))
 	}
 }
+
+func TestMaskVMAgents(t *testing.T) {
+	// LXD VM image: systemd + both agent units shipped -> masked to /dev/null
+	mnt := accRoot(t)
+	systemdRoot(mnt)
+	for _, u := range []string{"incus-agent.service", "lxd-agent.service"} {
+		os.MkdirAll(filepath.Join(mnt, "usr/lib/systemd/system"), 0o755)
+		os.WriteFile(filepath.Join(mnt, "usr/lib/systemd/system", u), []byte("[Unit]\n"), 0o644)
+	}
+	var out, warn bytes.Buffer
+	fr := &recRunner{}
+	ProvisionVMGuest(fr, mnt, config.Runtime{}, false, "", &out, &warn)
+	for _, u := range []string{"incus-agent.service", "lxd-agent.service"} {
+		l, err := os.Readlink(filepath.Join(mnt, "etc/systemd/system", u))
+		if err != nil || l != "/dev/null" {
+			t.Errorf("%s -> %q (%v): %q", u, l, err, warn.String())
+		}
+	}
+	if rf(mnt, VMAgentMaskMarker) == "" || !strings.Contains(out.String(), "agents masked (2 of 2") {
+		t.Errorf("marker/log: %q", out.String())
+	}
+	// once per layer: the second boot does not even remount
+	fr2 := &recRunner{}
+	ProvisionVMGuest(fr2, mnt, config.Runtime{}, false, "", &out, &warn)
+	if len(fr2.cmds) != 0 {
+		t.Errorf("masked again: %v", fr2.cmds)
+	}
+	// no agent units (a plain image): no symlinks, but the marker is set (no re-check every boot)
+	r2 := accRoot(t)
+	systemdRoot(r2)
+	ProvisionVMGuest(&recRunner{}, r2, config.Runtime{}, false, "", &out, &warn)
+	if rf(r2, VMAgentMaskMarker) == "" {
+		t.Error("no marker on an image without agents")
+	}
+	if _, err := os.Lstat(filepath.Join(r2, "etc/systemd/system/incus-agent.service")); err == nil {
+		t.Error("spurious mask without the unit")
+	}
+	// no systemd at all: untouched
+	r3 := accRoot(t)
+	os.WriteFile(filepath.Join(r3, "usr/lib/systemd/system/incus-agent.service"), []byte("[Unit]\n"), 0o644)
+	ProvisionVMGuest(&recRunner{}, r3, config.Runtime{}, false, "", &out, &warn)
+	if _, err := os.Lstat(filepath.Join(r3, "etc/systemd/system/incus-agent.service")); err == nil {
+		t.Error("masked without systemd")
+	}
+	if rf(r3, VMAgentMaskMarker) != "" {
+		t.Error("marker without systemd")
+	}
+	// MaskVMAgents directly: an existing /etc override is kept
+	n, err := MaskVMAgents(mnt)
+	if n != 0 || err != nil {
+		t.Errorf("already masked: n=%d err=%v", n, err)
+	}
+}
