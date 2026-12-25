@@ -21,7 +21,7 @@ var nameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.+-]*$`)
 
 // Options for Import.
 type Options struct {
-	Kind   string // oci-dir | oci-archive | docker-archive | lxd
+	Kind   string // oci-dir | oci-archive | docker-archive | lxd | lxd-vm | vm-disk | kvm-vm
 	Path   string
 	Name   string
 	Out    string // images root
@@ -106,7 +106,7 @@ func sha256File(p string) (string, error) {
 
 // Import converts the image to <out>/<name>/{base.squashfs,image.yaml}.
 func Import(o Options) (string, error) {
-	if o.Kind != "lxd" && o.Kind != "lxd-vm" && o.Kind != KindKVMVM && !o.ExperimentalOCI && !config.EnvOCI() && (o.OCIDisabled || config.EnvOCIOff()) {
+	if o.Kind != "lxd" && o.Kind != "lxd-vm" && o.Kind != KindKVMVM && o.Kind != "vm-disk" && !o.ExperimentalOCI && !config.EnvOCI() && (o.OCIDisabled || config.EnvOCIOff()) {
 		return "", fmt.Errorf("%s", config.OCIDisabledMsg)
 	}
 	if !nameRe.MatchString(o.Name) {
@@ -147,6 +147,13 @@ func Import(o Options) (string, error) {
 			return "", fmt.Errorf("data volumes are only supported for containers")
 		}
 		yml, err = importLXDVM(o, tmp)
+	case "vm-disk": // a bare VM disk image (a distributor's cloud image): raw whole-disk import, kexec'd like lxd-vm
+		if len(extra) > 0 {
+			return "", fmt.Errorf("data volumes are only supported for containers")
+		}
+		if yml, err = importVMDisk(o, tmp); err == nil && o.Compress {
+			yml, err = compressVM(o, tmp, yml)
+		}
 	case KindKVMVM:
 		if len(extra) > 0 {
 			return "", fmt.Errorf("data volumes are only supported for containers")

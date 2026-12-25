@@ -17,6 +17,7 @@
             "type": "string",
             "enum": [
               "simplestreams",
+              "cloud-images",
               "oci-registry",
               "http",
               "local"

@@ -168,7 +168,11 @@ func runImages(args []string, out, errw io.Writer) int {
 	}
 	name := defaultSource(c, *srcn)
 	f, err := newMirrorFetcher(c, name, *mirn, *off, errw)
-	if err == nil {
+	if err == nil && isCloudSource(c, name) {
+		if err = listCloud(c, f, name, query, out, errw); err == nil {
+			return 0
+		}
+	} else if err == nil {
 		var cat *simplestreams.Catalog
 		ctx, cancel := ctxTimeout()
 		defer cancel()
@@ -308,6 +312,10 @@ func runPullCore(args []string, out, errw io.Writer) int {
 		return fail(err)
 	}
 	src = defaultSource(c, src)
+	if isCloudSource(c, src) {
+		return runPullCloud(c, cloudPull{src: src, mirror: *mirn, distro: osn, release: rel, arch: *arch, name: *name, root: *dst, tmp: *tmp,
+			offline: *off, force: *force, noProbe: *noProbe, compress: *compress}, out, errw)
+	}
 	f, err := newMirrorFetcher(c, src, *mirn, *off, errw)
 	if err != nil {
 		return fail(err)

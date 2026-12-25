@@ -27,7 +27,7 @@ default_source: lxc-images            # used when neither --source nor a spec pr
 sources:
   NAME:                               # [a-z0-9][a-z0-9_.-]*
     title: free text
-    type: simplestreams               # simplestreams | http | oci-registry | local
+    type: simplestreams               # simplestreams | cloud-images | http | oci-registry | local
     url: https://images.example.org   # the official server (oci-registry: a registry host)
     enabled: true                     # false = hide/disable (also for a built-in one)
     mirror: official                  # official | auto | a server id below
@@ -71,6 +71,7 @@ new mirrors added and rejected candidates documented in the comments of
 | `lxd-images` | images.lxd.canonical.com | – | Canonical's LXD server, same layout, subset of the above. **No public mirror exists** (2026-12 hunt: every CN tree, all 36 mirrorz sites, relays — see the comment in `configs/sources.yaml`); the host does not GeoIP-redirect. |
 | `ubuntu-releases` | cloud-images.ubuntu.com/releases | `nju`, `sjtu`, `iscas` (`…/ubuntu-cloud-images/releases`) | Ubuntu cloud/server images, no desktop. `sjtu` is the SJTUG/CERNET S3 backend (one entry for all three aliases); its signed-URL redirect answers HEAD with 403, so `source test` reports `sjtu` FAIL even though GET (`images list`, `pull`) works. TUNA/USTC/BFSU/CERNET/HUAWEICLOUD/Tencent carry no `releases/` tree (404); zju's 19 MB catalog never came down intact. |
 | `ubuntu-daily` | cloud-images.ubuntu.com/daily | `tuna`, `ustc`, `nju`, `bfsu`, `huaweicloud`, `iscas`, `cernet` (`…/ubuntu-cloud-images/daily`) | `cernet`'s `daily/` redirected to ftp.sjtu.edu.cn (no `daily/`, 404) on the verification network; kept — an unusable mirror falls back to the official server. |
+| `cloud-images` | each distributor's own host (Ubuntu: cloud-images.ubuntu.com) | 31 servers: `tuna`, `ustc`, `nju`, `aliyun`, `bfsu`, `cernet`, `fau`, `hernet`, `hit`, `huaweicloud`, `hust`, `init7`, `iscas`, `jlu`, `kernel`, `leaseweb`, `lzu`, `netease`, `nwafu`, `nyist`, `pku`, `rackspace`, `rwth`, `sdu`, `sjtu`, `sjtug`, `sustech`, `tencent`, `volces`, `xjtu`, `xtom` (per-distro rewrite rules; a server without a rule for a distro falls back to its official host) | The distributors' OFFICIAL cloud qcow2 VM images (Ubuntu, Debian, Fedora, Arch, AlmaLinux, Rocky, CentOS Stream, Alpine; FreeBSD resolved but not listed, see below), discovered at runtime from their own catalog/checksum documents. See [Cloud images](#cloud-images-source) below. |
 | `dockerhub` (experimental) | registry-1.docker.io | `1ms` docker.1ms.run, `daocloud` docker.m.daocloud.io, `xuanyuan` docker.xuanyuan.me, `vvvv` proxy.vvvv.ee, `jiaxin` docker.jiaxin.site, `hubfast` free.hubfast.cn | `/v2/` answers 401 = alive. Not listed because they failed: docker.nju.edu.cn (403), hub.rat.dev (redirect), docker.mirrors.ustc.edu.cn, mirror.ccs.tencentyun.com, dockerproxy.net / dockerproxy.link / registry.cyou (flaky), 163/baidu/sjtug hosts (unreachable) |
 
 `mirrors.cernet.edu.cn` ([help.mirrors.cernet.edu.cn](https://help.mirrors.cernet.edu.cn/)) is CERNET's unified entry: it redirects to the
@@ -103,6 +104,35 @@ Catalog items used: `lxd.tar.xz` (metadata) + `squashfs` (container) or `disk1.i
 as linuxcontainers (squashfs rootfs). A VM pull imports `disk1.img` like the linuxcontainers `disk-kvm.img`
 (kernel/initrd/root partition detection by the same code). The catalog listing and mirror selection for these sources was tested against the
 real servers; a full multi-GB pull of an Ubuntu cloud image was NOT run in the tests.
+
+## Cloud images (source)
+
+The `cloud-images` source lists the distributors' **official** cloud VM images (qcow2) — Ubuntu, Debian, Fedora, Arch, AlmaLinux,
+Rocky, CentOS Stream, Alpine — discovered at runtime from each distributor's own documents (simplestreams, releases.json, CHECKSUM
+files, SHA512SUMS, directory indexes; `omloader/internal/cloudimg`). There is no built-in catalog: every list/pull reads the
+documents live (cached with the usual TTL).
+
+```
+omloader images list --source cloud-images [--mirror tuna] [keywords]   # e.g. cloud-images:alpine/3.22/cloudinit  vm  3.22.8  175 MiB
+omloader pull cloud-images:alpine/3.22/cloud --mirror tuna              # spec: <source>:<distro>/<release>[/<variant>]; default name cloud-<distro>-<release>
+```
+
+The catalog documents are always read from the **official host first** (a lagging mirror must not describe files it does not
+have); the image files themselves are downloaded from the selected mirror when it has a `rewrite` rule for that distro's URL
+prefix, otherwise from the official host — and are checksum-verified (sha256, or sha512 for Debian/Alpine sidecars) wherever
+they came from. A pull imports the file as a **raw whole-disk VM image** — the same `qemu-img convert` → `base.raw` + kernel/initrd
+probe pipeline as `pull … --vm` — and it boots kexec'd like every other `lxd-vm` (x86_64 images only).
+
+**kexec caveats** (the guest runs on the loader's kernel, there is no virtual hardware for it):
+
+* the guest's own kernel must carry the NIC/storage drivers the loader's `prepareGuest` module check finds — cloud images ship
+  generic kernels with virtio/net drivers built in or as modules, so this normally works; a guest whose kernel lacks them fails
+  at boot, not at import;
+* first-boot settings (hostname, root password, users, …) come from the **existing wizard** on first boot, like any other
+  lxd-vm image;
+* **FreeBSD** is resolved by the catalog but deliberately not listed/pullable: its image is a UFS disk without a Linux kernel,
+  so kexec cannot boot it (it ships `.qcow2.xz`; the resolver stays in `cloudimg` — decompress with `xz -dc` and use
+  `omloader import vm-disk`, or run it as a `kvm-vm` guest).
 
 ## Deepin, Linux Mint, others
 

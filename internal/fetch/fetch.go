@@ -56,8 +56,8 @@ func New(cfg *config.Config, source string, offline bool, warn io.Writer) (*Fetc
 	if !cfg.SourceAllowed(source) {
 		return nil, fmt.Errorf("source %q is not in policy.allowed_sources", source)
 	}
-	if s.Type != "simplestreams" && s.Type != "http" {
-		return nil, fmt.Errorf("source %q has type %s: only simplestreams/http sources are supported by pull", source, s.Type)
+	if s.Type != "simplestreams" && s.Type != "http" && s.Type != "cloud-images" {
+		return nil, fmt.Errorf("source %q has type %s: only simplestreams/cloud-images/http sources are supported by pull", source, s.Type)
 	}
 	if warn == nil {
 		warn = io.Discard

@@ -584,6 +584,9 @@ func (s *realSvc) Catalog(ctx context.Context, source string, f tui.Filter) ([]t
 	// Loading a catalog is a lookup, not a download: give up after a bounded time instead of retrying every server for minutes.
 	ctx, cancelCat := context.WithTimeout(ctx, catalogDeadline(c))
 	defer cancelCat()
+	if isCloudSource(c, source) {
+		return cloudItems(ctx, fe)
+	}
 	cat, err := fe.Catalog(ctx)
 	if err != nil {
 		return nil, err
@@ -596,6 +599,9 @@ func (s *realSvc) Catalog(ctx context.Context, source string, f tui.Filter) ([]t
 }
 
 func (s *realSvc) DefaultPullName(it tui.CatalogItem) string {
+	if it.Name != "" {
+		return it.Name
+	}
 	n := strings.ToLower(it.OS + "-" + it.Release)
 	if it.Variant != "default" {
 		n += "-" + it.Variant

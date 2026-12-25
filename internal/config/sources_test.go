@@ -28,7 +28,7 @@ func TestBuiltinSources(t *testing.T) {
 	if c.DefaultSource != "lxc-images" {
 		t.Fatal(c.DefaultSource)
 	}
-	for _, n := range []string{"lxc-images", "ubuntu-releases", "ubuntu-daily", "lxd-images", "dockerhub"} {
+	for _, n := range []string{"lxc-images", "ubuntu-releases", "ubuntu-daily", "lxd-images", "dockerhub", "cloud-images"} {
 		if !c.Sources[n].IsEnabled() {
 			t.Fatalf("missing built-in source %s", n)
 		}
@@ -38,6 +38,14 @@ func TestBuiltinSources(t *testing.T) {
 	}
 	if got := strings.Join(c.ServerNames("ubuntu-daily"), ","); got != "bfsu,cernet,huaweicloud,iscas,nju,tuna,ustc" {
 		t.Fatal(got)
+	}
+	if got := strings.Join(c.ServerNames("cloud-images"), ","); got != "aliyun,bfsu,cernet,fau,hernet,hit,huaweicloud,hust,init7,iscas,jlu,kernel,leaseweb,lzu,netease,nju,nwafu,nyist,pku,rackspace,rwth,sdu,sjtu,sjtug,sustech,tencent,tuna,ustc,volces,xjtu,xtom" {
+		t.Fatal(got)
+	}
+	if b, err := c.SourceBases("cloud-images", "tuna"); err != nil || len(b) != 2 || b[0].Name != "tuna" || b[1].Name != "official" ||
+		b[0].Rel("https://dl-cdn.alpinelinux.org/alpine/v3.22/releases/cloud/a.qcow2") != "https://mirrors.tuna.tsinghua.edu.cn/alpine/v3.22/releases/cloud/a.qcow2" ||
+		b[0].Rel("https://cloud.debian.org/images/cloud/bookworm/latest/SHA512SUMS") != "https://cloud.debian.org/images/cloud/bookworm/latest/SHA512SUMS" {
+		t.Fatalf("cloud-images tuna bases: %+v %v", b, err)
 	}
 	b, err := c.SourceBases("lxc-images", "za")
 	if err != nil || b[0].Name != "za" || b[1].Name != "official" || b[0].URL != "https://za.images.linuxcontainers.org" ||

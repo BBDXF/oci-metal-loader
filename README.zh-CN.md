@@ -260,7 +260,7 @@ F6 菜单会列出 `omloader/lives/*.iso` 的每个文件（通配，任意名�
 - [docs/INSTALL.zh-CN.md](docs/INSTALL.zh-CN.md)（[English](docs/INSTALL.md)）— 安装、配置参考、目录布局、命令行、FAQ
 - [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) — 架构、状态、路线图、限制、测试
 - [docs/ventoy.md](docs/ventoy.md) · [docs/store-file.md](docs/store-file.md) · [docs/tui.md](docs/tui.md) · [build/README.md](build/README.md)
-- 镜像源与 mirror（USTC/南大/清华/CERNET/官方）、Deepin/Mint 现状：[docs/sources.md](docs/sources.md) — `omloader source list|test`、`pull --source S --mirror M`。
+- 镜像源与 mirror（USTC/南大/清华/CERNET/官方）、`cloud-images` 源（各发行版官方云镜像 qcow2 VM）、Deepin/Mint 现状：[docs/sources.md](docs/sources.md) — `omloader source list|test`、`pull --source S --mirror M`。
 - 桌面环境（Ubuntu GNOME / openSUSE KDE 虚拟机、Mint、Deepin 等）从哪里获取：[docs/desktops.zh-CN.md](docs/desktops.zh-CN.md)。
 
 ## 许可

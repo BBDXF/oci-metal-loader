@@ -199,6 +199,299 @@ sources:
         title: CERNET unified entry (redirects to the nearest university mirror)
         url: https://mirrors.cernet.edu.cn/ubuntu-cloud-images/daily
         region: cn
+  # The distributors' own cloud VM images (qcow2): Ubuntu, Debian, Fedora, Arch, AlmaLinux, Rocky, CentOS Stream, Alpine,
+  # FreeBSD, discovered at runtime from their catalog/checksum documents (simplestreams, releases.json, CHECKSUM, SHA512SUMS,
+  # directory indexes) — see omloader/internal/cloudimg. The catalog documents and the image files always live on the
+  # distributor's own host; mirrors work by URL-PREFIX rewrite: `rewrite` is a list of rules applied to the ABSOLUTE
+  # image/CHECKSUM URLs the resolvers emit (first match wins; an image no rule matches comes from its official host).
+  # Several rules per server, one per distro prefix a mirror carries. Every image is checksum-verified against the
+  # official catalog regardless of where it was downloaded. The catalog documents themselves are always read from the
+  # official host first (a lagging mirror must not describe files it does not have).
+  # FreeBSD is resolved by the catalog but NOT listed/pullable here: its image is a UFS disk without a Linux kernel, so
+  # the lxd-vm kexec import (raw whole-disk + kernel/initrd probe) cannot boot it; the resolver stays in
+  # internal/cloudimg (the file is still importable by hand: `omloader import vm-disk` after xz -dc, or kvm-vm).
+  # Verified 2026-12, two ways: the server's document answered 200 with the expected content (CHECKSUM/SHA512SUMS/SHA256
+  # sidecar byte-identical to the official doc, or a directory listing carrying the image file) AND the real image was
+  # downloaded in full and matched the official catalog's checksum. Smallest image per distro was used: Alpine 3.22.8
+  # 183,238,656 B (sha512), Arch cloudimg 569,732,096 B, Debian 12 genericcloud 348,520,960 B (sha512), Fedora 43 Cloud
+  # 583,335,936 B, Ubuntu 24.04 607,870,464 B, Rocky 10 568,000,512 B, AlmaLinux 10.3 520,749,056 B, FreeBSD 14.5
+  # 626,280,052 B. Rejected with notes:
+  #   CentOS Stream — only ISCAS mirrors it (centos-cloud/centos/<rel>/x86_64/images/, CHECKSUM 200, valid BSD format)
+  #   but it lags ~2 months behind (9: 1,276,641,280 B sha 6178901e… vs official 1,275,723,776 B fd6b277f…; 10-stream
+  #   1,045,299,200 B a88076a3… vs 85f792e7…): a lagging image fails the catalog checksum, so there is no rule and CentOS
+  #   always comes from cloud.centos.org. Tencent's centos-cloud/ is a 2021 fossil (6/7/8/8-stream only, TIME=2021-02-26).
+  #   Debian — the cloud tree is <root>/debian-cdimage/cloud/ (NJU's rsync module; the same tree also answers at
+  #   cdimage.debian.org/images/cloud/). NJU/CERNET/SJTU SHA512SUMS are byte-identical and the full image verified; USTC
+  #   and Volces carry an out-of-sync snapshot (same 40 files, different hashes — the image fails the catalog sha512 and
+  #   falls back to the official host) and are NOT listed; TUNA/BFSU declined the request (tuna/issues#1686, closed
+  #   2024-04: too many releases to mirror), the rest 404.
+  #   Rocky — Huawei Cloud keeps it under rockylinux/ (not rocky/); its 8/9/10 CHECKSUMs are byte-identical. Netease
+  #   answers Rocky 9/10 but not 8 (404) and is not listed for Rocky (arch tree only).
+  #   FreeBSD — CHECKSUM.SHA256 is byte-identical on aliyun/cernet/huaweicloud/netease/rackspace/ustc/volces too, but
+  #   only tencent and nju passed the full-image check.
+  #   Ubuntu — only nju/sjtu/iscas mirror ubuntu-cloud-images/ (the SJTUG S3 backend; mirrors.cernet.edu.cn and
+  #   mirrors.sjtug.sjtu.edu.cn alias the same bucket; the 19,021,013 B streams doc is byte-identical on all three).
+  #   Volces — answers a JS challenge on the Arch/Rocky CHECKSUM trees (102,476 B JS page) but its Alpine tree works.
+  # Second sweep 2026-12 (quick check per tree: the CHECKSUM/SHA512SUMS/SHA256/directory doc answers 200 and is
+  # byte-identical to the official one, plus a 1-byte Range on the real image file returns 200/206 — omloader follows the
+  # 301/302s kernel.org/sjtug/sjtu use, and every pull is sha256-checked against the official catalog anyway). Added:
+  # nyist, hernet (mirrors.ha.edu.cn — mirrors.hernet.edu.cn itself no longer answers), sdu, lzu (mirror.lzu.edu.cn;
+  # mirrors.lzu.edu.cn is an alias), jlu, nwafu, sjtug (AlmaLinux only), and international kernel.org (301s to
+  # mirrors.edge.kernel.org), leaseweb, fau, rwth (ftp.halifax.rwth-aachen.de), init7; sjtu gained Rocky. Rejected:
+  # bjtu, cqu, neusoft, shu (no HTTP response at all), scau (502), dgut (soft-redirect to a landing page),
+  # mirror.dal.nexus.net (dead), zju (transfers crawl, skipped), ftp.sjtu.edu.cn (redirects to the already-listed
+  # SJTU/SJTUG backends); sdu's almalinux/debian/freebsd/centos trees answer a soft-200 SPA page (only its
+  # alpine/arch/rocky trees are real — the arch/rocky CHECKSUMs are byte-identical); CentOS Stream
+  # still has no current mirror (nyist/hernet redirect centos/ into centos-vault/, 404). Debian cloud stays at 3
+  # mirrors (kernel.org 404s debian-cdimage/, sjtug redirects to the listed sjtu tree).
+  cloud-images:
+    title: Official cloud images (qcow2 VMs)
+    type: cloud-images
+    url: https://cloud-images.ubuntu.com
+    mirror: official
+    servers:
+      tuna:
+        title: Tsinghua TUNA (Alpine/Arch/Fedora)
+        url: https://mirrors.tuna.tsinghua.edu.cn
+        region: cn
+        rewrite:
+          - {from: "https://dl-cdn.alpinelinux.org/alpine/", to: "https://mirrors.tuna.tsinghua.edu.cn/alpine/"}
+          - {from: "https://geo.mirror.pkgbuild.com/images/latest/", to: "https://mirrors.tuna.tsinghua.edu.cn/archlinux/images/latest/"}
+          - {from: "https://download.fedoraproject.org/pub/fedora/linux/releases/", to: "https://mirrors.tuna.tsinghua.edu.cn/fedora/releases/"}
+      ustc:
+        title: USTC (Alpine/Arch/Fedora/Rocky)
+        url: https://mirrors.ustc.edu.cn
+        region: cn
+        rewrite:
+          - {from: "https://dl-cdn.alpinelinux.org/alpine/", to: "https://mirrors.ustc.edu.cn/alpine/"}
+          - {from: "https://geo.mirror.pkgbuild.com/images/latest/", to: "https://mirrors.ustc.edu.cn/archlinux/images/latest/"}
+          - {from: "https://download.fedoraproject.org/pub/fedora/linux/releases/", to: "https://mirrors.ustc.edu.cn/fedora/releases/"}
+          - {from: "https://dl.rockylinux.org/pub/rocky/", to: "https://mirrors.ustc.edu.cn/rocky/"}
+      nju:
+        title: Nanjing University (Alpine/Arch/Debian/AlmaLinux/FreeBSD/Rocky/Ubuntu)
+        url: https://mirror.nju.edu.cn
+        region: cn
+        rewrite:
+          - {from: "https://dl-cdn.alpinelinux.org/alpine/", to: "https://mirror.nju.edu.cn/alpine/"}
+          - {from: "https://geo.mirror.pkgbuild.com/images/latest/", to: "https://mirror.nju.edu.cn/archlinux/images/latest/"}
+          - {from: "https://cloud.debian.org/images/cloud/", to: "https://mirror.nju.edu.cn/debian-cdimage/cloud/"}
+          - {from: "https://repo.almalinux.org/almalinux/", to: "https://mirror.nju.edu.cn/almalinux/"}
+          - {from: "https://download.freebsd.org/releases/VM-IMAGES/", to: "https://mirror.nju.edu.cn/freebsd/releases/VM-IMAGES/"}
+          - {from: "https://dl.rockylinux.org/pub/rocky/", to: "https://mirror.nju.edu.cn/rocky/"}
+          - {from: "https://cloud-images.ubuntu.com/", to: "https://mirror.nju.edu.cn/ubuntu-cloud-images/"}
+      aliyun:
+        title: Alibaba Cloud (Alpine/Arch/AlmaLinux/Fedora)
+        url: https://mirrors.aliyun.com
+        region: cn
+        rewrite:
+          - {from: "https://dl-cdn.alpinelinux.org/alpine/", to: "https://mirrors.aliyun.com/alpine/"}
+          - {from: "https://geo.mirror.pkgbuild.com/images/latest/", to: "https://mirrors.aliyun.com/archlinux/images/latest/"}
+          - {from: "https://repo.almalinux.org/almalinux/", to: "https://mirrors.aliyun.com/almalinux/"}
+          - {from: "https://download.fedoraproject.org/pub/fedora/linux/releases/", to: "https://mirrors.aliyun.com/fedora/releases/"}
+      # Partial mirrors: only the distros below are rewritten; the rest fall back to the official hosts per URL.
+      bfsu:
+        title: BFSU (Alpine/Arch)
+        url: https://mirrors.bfsu.edu.cn
+        region: cn
+        rewrite:
+          - {from: "https://dl-cdn.alpinelinux.org/alpine/", to: "https://mirrors.bfsu.edu.cn/alpine/"}
+          - {from: "https://geo.mirror.pkgbuild.com/images/latest/", to: "https://mirrors.bfsu.edu.cn/archlinux/images/latest/"}
+      cernet:
+        title: CERNET unified entry (Alpine/Arch/Debian/Rocky)
+        url: https://mirrors.cernet.edu.cn
+        region: cn
+        rewrite:
+          - {from: "https://dl-cdn.alpinelinux.org/alpine/", to: "https://mirrors.cernet.edu.cn/alpine/"}
+          - {from: "https://geo.mirror.pkgbuild.com/images/latest/", to: "https://mirrors.cernet.edu.cn/archlinux/images/latest/"}
+          - {from: "https://cloud.debian.org/images/cloud/", to: "https://mirrors.cernet.edu.cn/debian-cdimage/cloud/"}
+          - {from: "https://dl.rockylinux.org/pub/rocky/", to: "https://mirrors.cernet.edu.cn/rocky/"}
+      fau:
+        title: FAU (Arch/AlmaLinux/FreeBSD)
+        url: https://ftp.fau.de
+        rewrite:
+          - {from: "https://geo.mirror.pkgbuild.com/images/latest/", to: "https://ftp.fau.de/archlinux/images/latest/"}
+          - {from: "https://repo.almalinux.org/almalinux/", to: "https://ftp.fau.de/almalinux/"}
+          - {from: "https://download.freebsd.org/releases/VM-IMAGES/", to: "https://ftp.fau.de/freebsd/releases/VM-IMAGES/"}
+      hernet:
+        title: HERNET, Henan Education and Research Network — mirrors.ha.edu.cn (Alpine/Arch/Fedora/Rocky/AlmaLinux/Ubuntu)
+        url: https://mirrors.ha.edu.cn
+        region: cn
+        rewrite:
+          - {from: "https://dl-cdn.alpinelinux.org/alpine/", to: "https://mirrors.ha.edu.cn/alpine/"}
+          - {from: "https://geo.mirror.pkgbuild.com/images/latest/", to: "https://mirrors.ha.edu.cn/archlinux/images/latest/"}
+          - {from: "https://download.fedoraproject.org/pub/fedora/linux/releases/", to: "https://mirrors.ha.edu.cn/fedora/releases/"}
+          - {from: "https://dl.rockylinux.org/pub/rocky/", to: "https://mirrors.ha.edu.cn/rocky/"}
+          - {from: "https://repo.almalinux.org/almalinux/", to: "https://mirrors.ha.edu.cn/almalinux/"}
+          - {from: "https://cloud-images.ubuntu.com/", to: "https://mirrors.ha.edu.cn/ubuntu-cloud-images/"}
+      hit:
+        title: Harbin Institute of Technology (Alpine/Arch)
+        url: https://mirrors.hit.edu.cn
+        region: cn
+        rewrite:
+          - {from: "https://dl-cdn.alpinelinux.org/alpine/", to: "https://mirrors.hit.edu.cn/alpine/"}
+          - {from: "https://geo.mirror.pkgbuild.com/images/latest/", to: "https://mirrors.hit.edu.cn/archlinux/images/latest/"}
+      huaweicloud:
+        title: Huawei Cloud, repo.huaweicloud.com is an alias of the same backend (Alpine/Arch/Rocky)
+        url: https://mirrors.huaweicloud.com
+        region: cn
+        rewrite:
+          - {from: "https://dl-cdn.alpinelinux.org/alpine/", to: "https://mirrors.huaweicloud.com/alpine/"}
+          - {from: "https://geo.mirror.pkgbuild.com/images/latest/", to: "https://mirrors.huaweicloud.com/archlinux/images/latest/"}
+          - {from: "https://dl.rockylinux.org/pub/rocky/", to: "https://mirrors.huaweicloud.com/rockylinux/"}
+      hust:
+        title: HUST (Alpine/Arch)
+        url: https://mirrors.hust.edu.cn
+        region: cn
+        rewrite:
+          - {from: "https://dl-cdn.alpinelinux.org/alpine/", to: "https://mirrors.hust.edu.cn/alpine/"}
+          - {from: "https://geo.mirror.pkgbuild.com/images/latest/", to: "https://mirrors.hust.edu.cn/archlinux/images/latest/"}
+      init7:
+        title: init7 (Arch/AlmaLinux)
+        url: https://mirror.init7.net
+        rewrite:
+          - {from: "https://geo.mirror.pkgbuild.com/images/latest/", to: "https://mirror.init7.net/archlinux/images/latest/"}
+          - {from: "https://repo.almalinux.org/almalinux/", to: "https://mirror.init7.net/almalinux/"}
+      iscas:
+        title: ISCAS (Arch/Ubuntu)
+        url: https://mirror.iscas.ac.cn
+        region: cn
+        rewrite:
+          - {from: "https://geo.mirror.pkgbuild.com/images/latest/", to: "https://mirror.iscas.ac.cn/archlinux/images/latest/"}
+          - {from: "https://cloud-images.ubuntu.com/", to: "https://mirror.iscas.ac.cn/ubuntu-cloud-images/"}
+      jlu:
+        title: JLU (Jilin University; Arch/Fedora/Rocky)
+        url: https://mirrors.jlu.edu.cn
+        region: cn
+        rewrite:
+          - {from: "https://geo.mirror.pkgbuild.com/images/latest/", to: "https://mirrors.jlu.edu.cn/archlinux/images/latest/"}
+          - {from: "https://download.fedoraproject.org/pub/fedora/linux/releases/", to: "https://mirrors.jlu.edu.cn/fedora/releases/"}
+          - {from: "https://dl.rockylinux.org/pub/rocky/", to: "https://mirrors.jlu.edu.cn/rocky/"}
+      kernel:
+        title: kernel.org (Alpine/Arch/Fedora/AlmaLinux; 301s to mirrors.edge.kernel.org, which omloader follows)
+        url: https://mirrors.kernel.org
+        rewrite:
+          - {from: "https://dl-cdn.alpinelinux.org/alpine/", to: "https://mirrors.kernel.org/alpine/"}
+          - {from: "https://geo.mirror.pkgbuild.com/images/latest/", to: "https://mirrors.kernel.org/archlinux/images/latest/"}
+          - {from: "https://download.fedoraproject.org/pub/fedora/linux/releases/", to: "https://mirrors.kernel.org/fedora/releases/"}
+          - {from: "https://repo.almalinux.org/almalinux/", to: "https://mirrors.kernel.org/almalinux/"}
+      leaseweb:
+        title: Leaseweb (Alpine/Arch/Fedora/AlmaLinux/FreeBSD)
+        url: https://mirror.leaseweb.com
+        rewrite:
+          - {from: "https://dl-cdn.alpinelinux.org/alpine/", to: "https://mirror.leaseweb.com/alpine/"}
+          - {from: "https://geo.mirror.pkgbuild.com/images/latest/", to: "https://mirror.leaseweb.com/archlinux/images/latest/"}
+          - {from: "https://download.fedoraproject.org/pub/fedora/linux/releases/", to: "https://mirror.leaseweb.com/fedora/releases/"}
+          - {from: "https://repo.almalinux.org/almalinux/", to: "https://mirror.leaseweb.com/almalinux/"}
+          - {from: "https://download.freebsd.org/releases/VM-IMAGES/", to: "https://mirror.leaseweb.com/freebsd/releases/VM-IMAGES/"}
+      lzu:
+        title: LZU (Lanzhou University; Alpine/Arch/Fedora/Rocky/AlmaLinux; mirrors.lzu.edu.cn is an alias)
+        url: https://mirror.lzu.edu.cn
+        region: cn
+        rewrite:
+          - {from: "https://dl-cdn.alpinelinux.org/alpine/", to: "https://mirror.lzu.edu.cn/alpine/"}
+          - {from: "https://geo.mirror.pkgbuild.com/images/latest/", to: "https://mirror.lzu.edu.cn/archlinux/images/latest/"}
+          - {from: "https://download.fedoraproject.org/pub/fedora/linux/releases/", to: "https://mirror.lzu.edu.cn/fedora/releases/"}
+          - {from: "https://dl.rockylinux.org/pub/rocky/", to: "https://mirror.lzu.edu.cn/rocky/"}
+          - {from: "https://repo.almalinux.org/almalinux/", to: "https://mirror.lzu.edu.cn/almalinux/"}
+      netease:
+        title: Netease (Arch)
+        url: https://mirrors.163.com
+        region: cn
+        rewrite:
+          - {from: "https://geo.mirror.pkgbuild.com/images/latest/", to: "https://mirrors.163.com/archlinux/images/latest/"}
+      nwafu:
+        title: NWAFU (Northwest A&F University; Alpine/Arch)
+        url: https://mirrors.nwafu.edu.cn
+        region: cn
+        rewrite:
+          - {from: "https://dl-cdn.alpinelinux.org/alpine/", to: "https://mirrors.nwafu.edu.cn/alpine/"}
+          - {from: "https://geo.mirror.pkgbuild.com/images/latest/", to: "https://mirrors.nwafu.edu.cn/archlinux/images/latest/"}
+      nyist:
+        title: NYIST (Nanyang Institute of Technology; Alpine/Arch/Fedora/Rocky/AlmaLinux/Ubuntu)
+        url: https://mirror.nyist.edu.cn
+        region: cn
+        rewrite:
+          - {from: "https://dl-cdn.alpinelinux.org/alpine/", to: "https://mirror.nyist.edu.cn/alpine/"}
+          - {from: "https://geo.mirror.pkgbuild.com/images/latest/", to: "https://mirror.nyist.edu.cn/archlinux/images/latest/"}
+          - {from: "https://download.fedoraproject.org/pub/fedora/linux/releases/", to: "https://mirror.nyist.edu.cn/fedora/releases/"}
+          - {from: "https://dl.rockylinux.org/pub/rocky/", to: "https://mirror.nyist.edu.cn/rocky/"}
+          - {from: "https://repo.almalinux.org/almalinux/", to: "https://mirror.nyist.edu.cn/almalinux/"}
+          - {from: "https://cloud-images.ubuntu.com/", to: "https://mirror.nyist.edu.cn/ubuntu-cloud-images/"}
+      pku:
+        title: Peking University (Arch)
+        url: https://mirrors.pku.edu.cn
+        region: cn
+        rewrite:
+          - {from: "https://geo.mirror.pkgbuild.com/images/latest/", to: "https://mirrors.pku.edu.cn/archlinux/images/latest/"}
+      rackspace:
+        title: Rackspace (Arch)
+        url: https://mirror.rackspace.com
+        rewrite:
+          - {from: "https://geo.mirror.pkgbuild.com/images/latest/", to: "https://mirror.rackspace.com/archlinux/images/latest/"}
+      rwth:
+        title: RWTH Aachen university mirror (Alpine/Arch/AlmaLinux/FreeBSD)
+        url: https://ftp.halifax.rwth-aachen.de
+        rewrite:
+          - {from: "https://dl-cdn.alpinelinux.org/alpine/", to: "https://ftp.halifax.rwth-aachen.de/alpine/"}
+          - {from: "https://geo.mirror.pkgbuild.com/images/latest/", to: "https://ftp.halifax.rwth-aachen.de/archlinux/images/latest/"}
+          - {from: "https://repo.almalinux.org/almalinux/", to: "https://ftp.halifax.rwth-aachen.de/almalinux/"}
+          - {from: "https://download.freebsd.org/releases/VM-IMAGES/", to: "https://ftp.halifax.rwth-aachen.de/freebsd/releases/VM-IMAGES/"}
+      sdu:
+        title: SDU (Shandong University; Alpine/Arch/Rocky — its almalinux/debian/freebsd trees soft-200 an SPA page)
+        url: https://mirrors.sdu.edu.cn
+        region: cn
+        rewrite:
+          - {from: "https://dl-cdn.alpinelinux.org/alpine/", to: "https://mirrors.sdu.edu.cn/alpine/"}
+          - {from: "https://geo.mirror.pkgbuild.com/images/latest/", to: "https://mirrors.sdu.edu.cn/archlinux/images/latest/"}
+          - {from: "https://dl.rockylinux.org/pub/rocky/", to: "https://mirrors.sdu.edu.cn/rocky/"}
+      sjtu:
+        title: SJTU (Alpine/Arch/Debian/Rocky/Ubuntu)
+        url: https://mirror.sjtu.edu.cn
+        region: cn
+        rewrite:
+          - {from: "https://dl-cdn.alpinelinux.org/alpine/", to: "https://mirror.sjtu.edu.cn/alpine/"}
+          - {from: "https://geo.mirror.pkgbuild.com/images/latest/", to: "https://mirror.sjtu.edu.cn/archlinux/images/latest/"}
+          - {from: "https://cloud.debian.org/images/cloud/", to: "https://mirror.sjtu.edu.cn/debian-cdimage/cloud/"}
+          - {from: "https://dl.rockylinux.org/pub/rocky/", to: "https://mirror.sjtu.edu.cn/rocky/"}
+          - {from: "https://cloud-images.ubuntu.com/", to: "https://mirror.sjtu.edu.cn/ubuntu-cloud-images/"}
+      sjtug:
+        title: SJTUG (AlmaLinux; same S3 backend as the SJTU entry above)
+        url: https://mirrors.sjtug.sjtu.edu.cn
+        region: cn
+        rewrite:
+          - {from: "https://repo.almalinux.org/almalinux/", to: "https://mirrors.sjtug.sjtu.edu.cn/almalinux/"}
+      sustech:
+        title: SUSTech (Arch)
+        url: https://mirrors.sustech.edu.cn
+        region: cn
+        rewrite:
+          - {from: "https://geo.mirror.pkgbuild.com/images/latest/", to: "https://mirrors.sustech.edu.cn/archlinux/images/latest/"}
+      tencent:
+        title: Tencent Cloud (Alpine/Arch/FreeBSD)
+        url: https://mirrors.cloud.tencent.com
+        region: cn
+        rewrite:
+          - {from: "https://dl-cdn.alpinelinux.org/alpine/", to: "https://mirrors.cloud.tencent.com/alpine/"}
+          - {from: "https://geo.mirror.pkgbuild.com/images/latest/", to: "https://mirrors.cloud.tencent.com/archlinux/images/latest/"}
+          - {from: "https://download.freebsd.org/releases/VM-IMAGES/", to: "https://mirrors.cloud.tencent.com/freebsd/releases/VM-IMAGES/"}
+      volces:
+        title: Volces — ByteDance (Alpine)
+        url: https://mirrors.volces.com
+        region: cn
+        rewrite:
+          - {from: "https://dl-cdn.alpinelinux.org/alpine/", to: "https://mirrors.volces.com/alpine/"}
+      xjtu:
+        title: XJTU (Arch)
+        url: https://mirrors.xjtu.edu.cn
+        region: cn
+        rewrite:
+          - {from: "https://geo.mirror.pkgbuild.com/images/latest/", to: "https://mirrors.xjtu.edu.cn/archlinux/images/latest/"}
+      xtom:
+        title: xTom (Arch)
+        url: https://mirrors.xtom.com
+        rewrite:
+          - {from: "https://geo.mirror.pkgbuild.com/images/latest/", to: "https://mirrors.xtom.com/archlinux/images/latest/"}
+
   # Docker Hub (EXPERIMENTAL, experimental.oci_images). omloader has no registry client: these entries feed `omloader source test`
   # and `omloader source ref IMAGE` (prints the image reference rewritten for the chosen proxy, for skopeo/crane on a host).
   dockerhub:
