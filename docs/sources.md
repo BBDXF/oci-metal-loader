@@ -60,20 +60,21 @@ Requests send `User-Agent: omloader/1` because USTC refuses Go's default one.
 
 ## Built-in sources and mirrors
 
-Verified on 2026-11-23 from a real machine (index + catalog downloaded by `omloader images list --mirror X`; HTTP Range request
-on an image file; `omloader source test --mirror auto`).
+Verified from a real machine (index + catalog downloaded by `omloader images list --mirror X`; HTTP Range request
+on an image file; `omloader source test --mirror auto`). Re-curated 2026-12: every built-in mirror re-verified then, the old
+new mirrors added and rejected candidates documented in the comments of
+`configs/sources.yaml`.
 
 | source | official | mirrors (id) | notes |
 |---|---|---|---|
-| `lxc-images` (default) | images.linuxcontainers.org | `tuna` mirrors.tuna.tsinghua.edu.cn/lxc-images, `nju` mirror.nju.edu.cn/lxc-images, `cernet` mirrors.cernet.edu.cn/lxc-images | debian, ubuntu (+ desktop VM variants), mint (containers), arch, alpine, fedora, ... Metadata is in `meta/simplestreams/v1/` on TUNA/NJU: the `rewrite` of each server maps `streams/v1/` there (TUNA redirects, NJU answers 404 otherwise). **USTC has no lxc-images** (404). BFSU is an alias of TUNA. |
-| `lxd-images` | images.lxd.canonical.com | – | Canonical's LXD server, same layout, subset of the above |
-| `ubuntu-releases` | cloud-images.ubuntu.com/releases | `nju` mirror.nju.edu.cn/ubuntu-cloud-images/releases | Ubuntu cloud/server images, no desktop. TUNA/USTC/BFSU/CERNET have no `releases/streams` index (404) |
-| `ubuntu-daily` | cloud-images.ubuntu.com/daily | `tuna`, `ustc`, `nju`, `cernet` (`…/ubuntu-cloud-images/daily`) | |
+| `lxc-images` (default) | images.linuxcontainers.org | `tuna`, `nju`, `cernet` (CN, kept: one verification run on a TLS-intercepting network saw zero-filled metadata from them — other networks may be fine, and an unusable mirror falls back to the official server), `ca`, `za` (official regional servers), `fra1`, `sgp1`, `nyc3`, `sfo3`, `syd1`, `blr1` (official regional caches), `nyist`, `sdu`, `hernet` (CN, `…/lxc-images`) | debian, ubuntu (+ desktop VM variants), mint (containers), arch, alpine, fedora, ... All serve `streams/v1/` directly (no rewrite). The official server GeoIP-redirects `/images/...` to the nearest cache; the caches 302 the metadata back to the official server and serve the image files. **Removed 2026-12**: `tuna`, `nju`, `cernet` (and `bfsu`/`iscas` never added) — their simplestreams metadata is zero-filled (right content-length, every byte NUL, HEAD passes). **USTC has no lxc-images** (404). |
+| `lxd-images` | images.lxd.canonical.com | – | Canonical's LXD server, same layout, subset of the above. **No public mirror exists** (2026-12 hunt: every CN tree, all 36 mirrorz sites, relays — see the comment in `configs/sources.yaml`); the host does not GeoIP-redirect. |
+| `ubuntu-releases` | cloud-images.ubuntu.com/releases | `nju`, `sjtu`, `iscas` (`…/ubuntu-cloud-images/releases`) | Ubuntu cloud/server images, no desktop. `sjtu` is the SJTUG/CERNET S3 backend (one entry for all three aliases); its signed-URL redirect answers HEAD with 403, so `source test` reports `sjtu` FAIL even though GET (`images list`, `pull`) works. TUNA/USTC/BFSU/CERNET/HUAWEICLOUD/Tencent carry no `releases/` tree (404); zju's 19 MB catalog never came down intact. |
+| `ubuntu-daily` | cloud-images.ubuntu.com/daily | `tuna`, `ustc`, `nju`, `bfsu`, `huaweicloud`, `iscas`, `cernet` (`…/ubuntu-cloud-images/daily`) | `cernet`'s `daily/` redirected to ftp.sjtu.edu.cn (no `daily/`, 404) on the verification network; kept — an unusable mirror falls back to the official server. |
 | `dockerhub` (experimental) | registry-1.docker.io | `1ms` docker.1ms.run, `daocloud` docker.m.daocloud.io, `xuanyuan` docker.xuanyuan.me, `vvvv` proxy.vvvv.ee, `jiaxin` docker.jiaxin.site, `hubfast` free.hubfast.cn | `/v2/` answers 401 = alive. Not listed because they failed: docker.nju.edu.cn (403), hub.rat.dev (redirect), docker.mirrors.ustc.edu.cn, mirror.ccs.tencentyun.com, dockerproxy.net / dockerproxy.link / registry.cyou (flaky), 163/baidu/sjtug hosts (unreachable) |
 
 `mirrors.cernet.edu.cn` ([help.mirrors.cernet.edu.cn](https://help.mirrors.cernet.edu.cn/)) is CERNET's unified entry: it redirects to the
-nearest university mirror that carries the repository (observed: NJU for lxc-images, USTC for ubuntu-cloud-images). Because the
-redirect target differs, `cernet` uses the layout that works on both TUNA and NJU.
+nearest university mirror that carries the repository. It is built in for `lxc-images` and `ubuntu-daily`. On one verification network (2026-12) the lxc-images trees it points at (TUNA/NJU) returned zero-filled metadata and its `daily/` redirected to ftp.sjtu.edu.cn, which has no `daily/`; that may be specific to the network, so the entries stay and a mirror whose document does not parse falls back to the official server.
 
 Mirrors can answer `429` when polled hard (NJU did during testing) — `auto`/fallback then moves on.
 
@@ -83,7 +84,7 @@ Mirrors can answer `429` when polled hard (NJU did during testing) — `auto`/fa
 omloader source list [NAME]                       sources, servers (* = selected), default
 omloader source test [NAME] [--mirror auto]       latency of every server, "fastest:" line (registries: GET /v2/)
 omloader images list --source ubuntu-releases --mirror nju [--variant desktop] [--type vm] [keywords]
-omloader pull lxc:ubuntu/noble/desktop --vm --mirror tuna        # = --variant desktop; spec prefix lxc = default source
+omloader pull lxc:ubuntu/noble/desktop --vm --mirror nyist       # = --variant desktop; spec prefix lxc = default source
 omloader pull ubuntu-releases:ubuntu/noble [--vm] --mirror auto  # prefix = source name
 omloader source ref alpine:3 --mirror auto        # Docker Hub reference for a proxy: docker.m.daocloud.io/library/alpine:3
 ```
@@ -120,7 +121,7 @@ sources:
   lxc-images:
     mirror: auto                      # fastest working mirror, fall back to the others
     servers:
-      tuna: {enabled: false}          # remove a built-in mirror
+      ca: {enabled: false}             # remove a built-in mirror
       sjtu:                           # add one (a different base URL + path, own metadata location)
         title: Company mirror
         url: https://mirror.corp.example

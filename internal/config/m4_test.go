@@ -25,7 +25,8 @@ policy:
 		t.Fatal(err)
 	}
 	m := r.Config.SourceMirrors("lxc-images")
-	if len(m) != 4 || m[0] != "https://m.example/lxc" || !strings.Contains(m[1], "cernet") || !strings.Contains(m[3], "tsinghua") {
+	if len(m) != 7 || m[0] != "https://m.example/lxc" ||
+		strings.Join(m[1:], ",") != "https://mirrors.cernet.edu.cn/lxc-images,https://mirrors.ha.edu.cn/lxc-images,https://mirror.nju.edu.cn/lxc-images,https://mirrors.nyist.edu.cn/lxc-images,https://mirrors.sdu.edu.cn/lxc-images,https://mirrors.tuna.tsinghua.edu.cn/lxc-images" {
 		t.Fatalf("%v", m)
 	}
 	if !r.Config.SourceAllowed("lxc-images") || r.Config.SourceAllowed("dockerhub") || r.Config.SourceUsable("dockerhub") {

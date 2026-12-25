@@ -33,21 +33,21 @@ func TestBuiltinSources(t *testing.T) {
 			t.Fatalf("missing built-in source %s", n)
 		}
 	}
-	if got := strings.Join(c.ServerNames("lxc-images"), ","); got != "cernet,nju,tuna" {
-		t.Fatalf("lxc servers %s (USTC has no lxc-images and must not be listed)", got)
+	if got := strings.Join(c.ServerNames("lxc-images"), ","); got != "blr1,ca,cernet,fra1,hernet,nju,nyc3,nyist,sdu,sfo3,sgp1,syd1,tuna,za" {
+		t.Fatalf("lxc servers %s (tuna/nju/cernet kept; ca/za official regionals; fra1…blr1 the official DO caching mirrors; nyist/sdu/hernet CN mirrors)", got)
 	}
-	if got := strings.Join(c.ServerNames("ubuntu-daily"), ","); got != "cernet,nju,tuna,ustc" {
+	if got := strings.Join(c.ServerNames("ubuntu-daily"), ","); got != "bfsu,cernet,huaweicloud,iscas,nju,tuna,ustc" {
 		t.Fatal(got)
 	}
-	b, err := c.SourceBases("lxc-images", "tuna")
-	if err != nil || b[0].Name != "tuna" || b[1].Name != "official" || b[0].URL != "https://mirrors.tuna.tsinghua.edu.cn/lxc-images" ||
-		b[0].Rel("streams/v1/index.json") != "meta/simplestreams/v1/index.json" || b[0].Rel("images/x") != "images/x" {
+	b, err := c.SourceBases("lxc-images", "za")
+	if err != nil || b[0].Name != "za" || b[1].Name != "official" || b[0].URL != "https://za.images.linuxcontainers.org" ||
+		b[0].Rel("streams/v1/index.json") != "streams/v1/index.json" || b[0].Rel("images/x") != "images/x" {
 		t.Fatalf("%+v %v", b, err)
 	}
 	if b, _ := c.SourceBases("lxc-images", ""); len(b) != 1 || b[0].Name != "official" {
 		t.Fatalf("default is official only: %+v", b)
 	}
-	if b, _ := c.SourceBases("lxc-images", "auto"); len(b) != 4 {
+	if b, _ := c.SourceBases("lxc-images", "auto"); len(b) != 15 { // official + the 14 servers
 		t.Fatalf("%+v", b)
 	}
 }
@@ -56,10 +56,10 @@ func TestSourcesOverrideAndRemove(t *testing.T) {
 	d := t.TempDir()
 	lo := wr(t, d, "lo.yaml", `sources:
   lxc-images:
-    mirror: nju
+    mirror: za
     servers:
-      tuna: {enabled: false}
-      nju: {url: "https://nju.example", path: /lxc/}
+      ca: {enabled: false}
+      za: {url: "https://za.example", path: /lxc/}
       corp: {title: Corp, url: "https://corp.example/lxc"}
   mint-corp:
     type: simplestreams
@@ -77,12 +77,12 @@ default_source: mint-corp
 		t.Fatal(err)
 	}
 	c := &r.Config
-	if got := strings.Join(c.ServerNames("lxc-images"), ","); got != "cernet,corp,nju" {
-		t.Fatalf("tuna removed, corp added: %s", got)
+	if got := strings.Join(c.ServerNames("lxc-images"), ","); got != "blr1,cernet,corp,fra1,hernet,nju,nyc3,nyist,sdu,sfo3,sgp1,syd1,tuna,za" {
+		t.Fatalf("ca disabled, corp added: %s", got)
 	}
 	b, _ := c.SourceBases("lxc-images", "")
-	if b[0].Name != "nju" || b[0].URL != "https://nju.example/lxc" || b[0].Rewrite == nil {
-		t.Fatalf("field-level merge keeps rewrite, takes url/path: %+v", b[0])
+	if b[0].Name != "za" || b[0].URL != "https://za.example/lxc" || b[0].Rewrite != nil {
+		t.Fatalf("override takes url/path, no rewrite invented: %+v", b[0])
 	}
 	if c.Sources["lxc-images"].Servers["corp"].URL != "https://corp2.example/lxc" || c.Sources["lxc-images"].Servers["corp"].Title != "Corp" {
 		t.Fatal("later file wins per field")
