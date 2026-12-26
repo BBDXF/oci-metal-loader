@@ -315,3 +315,45 @@ func TestOCIGatedWhenSwitchedOff(t *testing.T) {
 		t.Fatalf("BuildPlan must refuse type oci: %v", err)
 	}
 }
+
+// TestOverlayHostnameInstanceScaled: the {image} hostname template default
+// resolves per instance — instance N (or a named instance) boots as
+// <image>-<suffix> so the guest is distinguishable from the inside (prompt,
+// banner, `hostname`). init.json is stored once per image, so its prefilled
+// template default (the image name) scales too; a literal hostname wins
+// untouched.
+func TestOverlayHostnameInstanceScaled(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		sfx  string
+		init *InitState
+		want string
+	}{
+		{"slot0", "", nil, "c\n"},
+		{"slot1", "1", nil, "c-1\n"},
+		{"slot1-init-template-default", "1", &InitState{Hostname: "c"}, "c-1\n"},
+		{"slot1-init-literal", "1", &InitState{Hostname: "mybox"}, "mybox\n"},
+		{"named", "web", nil, "c-web\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := osetup(t, nil, "")
+			systemdRoot(f.o.NewRoot)
+			f.o.Instance = tc.sfx
+			f.o.Init = tc.init
+			p, err := BuildPlan(f.o, f.res, f.img)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := ExecuteOverlay(f.o, f.res, p, &DryRunner{}); err != nil {
+				t.Fatal(err)
+			}
+			b, err := os.ReadFile(filepath.Join(f.o.NewRoot, "etc", "hostname"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(b) != tc.want {
+				t.Errorf("etc/hostname = %q, want %q", b, tc.want)
+			}
+		})
+	}
+}

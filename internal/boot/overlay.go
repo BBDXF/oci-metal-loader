@@ -109,11 +109,17 @@ func ExecuteOverlay(o Options, res *config.Resolved, p *Plan, r Runner) (*Switch
 	o = o.def()
 	img := res.Image
 	rtc := config.EffectiveRuntime(res.Config.GuestDefaults, img.Runtime)
-	hostName, keepHost := config.ResolveHostname(res.Config.GuestDefaults, img.Runtime, o.Image)
+	// The hostname template default resolves against the instance key
+	// (SnapKey: the image name, or image-suffix for an instance), not the
+	// bare image name: two boots of one image must be distinguishable from
+	// inside the guest (banner, prompt, `hostname`). The default instance keys
+	// to the image name, so single-instance boots are unchanged.
+	hkey := SnapKey(o.Image, o.Instance)
+	hostName, keepHost := config.ResolveHostname(res.Config.GuestDefaults, img.Runtime, hkey)
 	if o.Init != nil {
 		rtc = o.Init.ApplyRuntime(rtc)
 		if !o.Init.keep(FHostname) && o.Init.Hostname != "" {
-			hostName, keepHost = o.Init.Hostname, false
+			hostName, keepHost = scaleInitHostname(o.Init.Hostname, o.Image, o.Instance), false
 		}
 	}
 	rtc.Hostname = hostName
@@ -224,9 +230,29 @@ func ExecuteOverlay(o Options, res *config.Resolved, p *Plan, r Runner) (*Switch
 	if err := os.WriteFile(o.SwitchFile, []byte(spec.Encode()), 0o600); err != nil {
 		return fail(err)
 	}
-	(&snapmgr.Store{Root: o.SnapRoot, Image: o.Image}).MarkInUse(p.Target)
+	(&snapmgr.Store{Root: o.SnapRoot, Image: SnapKey(o.Image, o.Instance)}).MarkInUse(p.Target)
 	fmt.Fprintf(out, "OMLOADER: overlay root ready at %s (layers=%d), init=%s\n", o.NewRoot, len(p.Layers), strings.Join(spec.Init, " "))
 	return spec, nil
+}
+
+// scaleInitHostname maps a confirmed first-boot hostname onto the instance
+// key. init.json is stored once per image, so its prefilled hostname carries
+// the {image} template resolved to the image name; while that template
+// default is still in place it scales to the instance key (instance N or a
+// named instance boots as <image>-<suffix>). A literal the user typed that
+// happens to equal the sanitised image name is indistinguishable from the
+// default and scales too; anything else wins untouched.
+// ScaleInitHostname is scaleInitHostname for the other boot adapters (e.g. a
+// VM launcher's cloud-init seed).
+func ScaleInitHostname(name, image, suffix string) string {
+	return scaleInitHostname(name, image, suffix)
+}
+
+func scaleInitHostname(name, image, suffix string) string {
+	if name == "" || suffix == "" || name != config.SanitizeHostname(image) {
+		return name
+	}
+	return config.SanitizeHostname(SnapKey(image, suffix))
 }
 
 // bindBusybox makes the loader's static busybox available in the guest without ever storing it in a snapshot layer: the binary
@@ -303,7 +329,7 @@ func (o Options) bindData(r Runner, vols []config.DataVolume, warn io.Writer) er
 		case "dir":
 			src := d.Path
 			if src == "" {
-				src = filepath.Join(o.DataRoot, o.Image, d.Name)
+				src = filepath.Join(o.DataRoot, SnapKey(o.Image, o.Instance), d.Name)
 			}
 			if err := runCmd(r, "mkdir", "-p", src); err != nil {
 				return err
@@ -314,7 +340,7 @@ func (o Options) bindData(r Runner, vols []config.DataVolume, warn io.Writer) er
 		case "ext4-file":
 			src := d.Path
 			if src == "" {
-				src = filepath.Join(o.DataRoot, o.Image, d.Name+".img")
+				src = filepath.Join(o.DataRoot, SnapKey(o.Image, o.Instance), d.Name+".img")
 			}
 			size := int64(1 << 30)
 			if d.Size != "" {

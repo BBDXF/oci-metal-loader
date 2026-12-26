@@ -17,9 +17,18 @@ import (
 	"omloader/internal/snapshot"
 )
 
+// SnapKey returns the snapshot-storage key for an image and its instance
+// suffix (snapmgr.Key): suffix "" is the image's default instance (the key IS
+// the image name, the single-instance layout), a number or a custom name gives
+// that instance its own durable COW snapshot tree. All on-disk snapshot state
+// (tree.json, layers, in-use lock, DM names) derives from this key so instances
+// never share or corrupt a write layer.
+func SnapKey(image, suffix string) string { return snapmgr.Key(image, suffix) }
+
 // Options for Boot.
 type Options struct {
 	Image      string
+	Instance   string // instance suffix ("" = the default instance, "N" = numbered, or a name; snapmgr.Key)
 	Snapshot   string // "" (= boot.default_snapshot, normally current), current, base, or a snapshot label
 	Ephemeral  bool   // boot a throwaway child even for current
 	ImagesRoot string
@@ -97,6 +106,7 @@ func BuildPlan(o Options, res *config.Resolved, imageDir string) (*Plan, error) 
 	if !devRe.MatchString(o.Image) {
 		return nil, fmt.Errorf("invalid image name %q", o.Image)
 	}
+	key := SnapKey(o.Image, o.Instance) // per-instance snapshot key; == o.Image for the default instance
 	if img.Type != "lxd-vm" && img.Type != "oci" && img.Type != "lxd-container" && img.Type != config.TypeKVMVM {
 		return nil, fmt.Errorf("boot supports types lxd-vm, oci, lxd-container; got %q", img.Type)
 	}
@@ -144,8 +154,8 @@ func BuildPlan(o Options, res *config.Resolved, imageDir string) (*Plan, error) 
 		}
 		p.GrowSectors = GrowSectors(bst.Size(), want)
 	}
-	p.TreePath = filepath.Join(o.SnapRoot, o.Image, "tree.json")
-	st, err := snapmgr.Open(o.SnapRoot, o.Image, true)
+	p.TreePath = filepath.Join(o.SnapRoot, key, "tree.json")
+	st, err := snapmgr.Open(o.SnapRoot, key, true)
 	if err != nil {
 		return nil, err
 	}
@@ -221,9 +231,9 @@ func BuildPlan(o Options, res *config.Resolved, imageDir string) (*Plan, error) 
 			}
 			p.Layers = append(p.Layers, Layer{
 				Node:    n,
-				Dir:     filepath.Join(o.SnapRoot, o.Image, n),
-				CowFile: filepath.Join(o.SnapRoot, o.Image, p.Tree.Nodes[n].File),
-				DMName:  "oml-" + o.Image + "-" + n,
+				Dir:     filepath.Join(o.SnapRoot, key, n),
+				CowFile: filepath.Join(o.SnapRoot, key, p.Tree.Nodes[n].File),
+				DMName:  "oml-" + key + "-" + n,
 			})
 		}
 	}
@@ -308,7 +318,7 @@ func Execute(o Options, res *config.Resolved, p *Plan, r Runner) (string, error)
 			return "", err
 		}
 	}
-	baseDM := "oml-" + o.Image + "-base"
+	baseDM := "oml-" + SnapKey(o.Image, o.Instance) + "-base"
 	var layers []stackLayer
 	for _, l := range p.Layers {
 		if _, serr := os.Stat(l.CowFile); os.IsNotExist(serr) {
@@ -327,7 +337,7 @@ func Execute(o Options, res *config.Resolved, p *Plan, r Runner) (string, error)
 	undoSq := func() {}
 	if p.BaseSquash {
 		var serr error
-		if baseDev, undoSq, serr = MountSquashBase(r, p.BaseFile, squashMountDir(o.Image), o.DryRun); serr != nil {
+		if baseDev, undoSq, serr = MountSquashBase(r, p.BaseFile, squashMountDir(SnapKey(o.Image, o.Instance)), o.DryRun); serr != nil {
 			return "", serr
 		}
 		if !o.DryRun {
@@ -484,14 +494,15 @@ func Execute(o Options, res *config.Resolved, p *Plan, r Runner) (string, error)
 	}
 	if realRoot && !o.DryRun {
 		// kernel + initrd are loaded in memory now: provision default accounts into the live COW layer, then unmount cleanly
-		hostName, _ := config.ResolveHostname(res.Config.GuestDefaults, img.Runtime, o.Image) // "" when keep
+		hkey := SnapKey(o.Image, o.Instance)                                               // instance key: image, or image-suffix for instances
+		hostName, _ := config.ResolveHostname(res.Config.GuestDefaults, img.Runtime, hkey) // "" when keep
 		rtv := config.EffectiveRuntime(res.Config.GuestDefaults, img.Runtime)
 		if o.Init != nil {
 			rtv = o.Init.ApplyRuntime(rtv)
 			// VM images always take the wizard's hostname: the /etc/hostname an LXD VM image provides is a template
 			// only LXD/Incus fills, so the guest would keep its build-time name (or fall back to localhost).
 			isVMBoot := img.Type == "lxd-vm" || img.Type == config.TypeKVMVM
-			hostName = o.Init.InitHostname(hostName, isVMBoot)
+			hostName = scaleInitHostname(o.Init.InitHostname(hostName, isVMBoot), o.Image, o.Instance)
 		}
 		ProvisionVMGuest(r, mnt, rtv, res.Config.Boot.VMFixESPFstab, hostName, out, warn)
 		if o.Init != nil {
@@ -545,7 +556,7 @@ func (o Options) prepareGuest(r Runner, res *config.Resolved, p *Plan, mnt, kern
 	if err != nil {
 		return nil, nil, err
 	}
-	gp := &GuestPlan{Version: 1, Image: o.Image, Sectors: p.Sectors, GrowSectors: p.GrowSectors, BaseDM: "oml-" + o.Image + "-base", RootIndex: rootIdx, RootDev: rootDev}
+	gp := &GuestPlan{Version: 1, Image: o.Image, Sectors: p.Sectors, GrowSectors: p.GrowSectors, BaseDM: "oml-" + SnapKey(o.Image, o.Instance) + "-base", RootIndex: rootIdx, RootDev: rootDev}
 	if gp.Base, err = tr.ref(p.BaseFile, false); err != nil {
 		return nil, nil, err
 	}
@@ -657,7 +668,7 @@ func (o Options) preflight(res *config.Resolved, p *Plan) error {
 	if o.DryRun {
 		return nil
 	}
-	st := &snapmgr.Store{Root: o.SnapRoot, Image: o.Image, Mode: res.Image.Snapshots.Mode, BaseSHA: res.Image.SHA256,
+	st := &snapmgr.Store{Root: o.SnapRoot, Image: SnapKey(o.Image, o.Instance), Mode: res.Image.Snapshots.Mode, BaseSHA: res.Image.SHA256,
 		Ret: res.Config.Snapshot.Retention, Tree: p.Tree, TreePath: p.TreePath, Statfs: o.SpaceFn}
 	if err := st.Guard(); err != nil {
 		return err

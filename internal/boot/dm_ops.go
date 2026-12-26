@@ -17,8 +17,9 @@ import (
 // DMOptions for FlattenDM / ExportDM. These need root (loop + dm): run them from the loader.
 type DMOptions struct {
 	SnapRoot, ImagesRoot, Image, Node string
+	Instance                          string                       // instance suffix ("" = the default instance): the snapshot side lives under SnapKey(Image, Instance)
 	RootWant                          int64                        // effective vm_root_size in bytes (0 = keep): the origin the guest saw is extended to it
-	NewName                           string                       // flatten: new image name (default <image>-flat-<node>)
+	NewName                           string                       // flatten: new image name (default <key>-flat-<node>)
 	Raw, Qcow2                        string                       // export targets
 	SquashMnt                         string                       // raw-squashfs: mount point of the compressed base (default /run/omloader/base-<image>-x)
 	Compress                          bool                         // flatten: write the new image as raw-squashfs (base.raw.sqfs)
@@ -47,7 +48,8 @@ func (d *dmImage) baseFileSize() int64 {
 }
 
 func loadDMImage(o DMOptions) (*dmImage, error) {
-	t, err := loadTree(o.SnapRoot, o.Image)
+	key := SnapKey(o.Image, o.Instance) // snapshot side: the instance's tree and layers; imgDir stays the base image's
+	t, err := loadTree(o.SnapRoot, key)
 	if err != nil {
 		return nil, err
 	}
@@ -88,8 +90,8 @@ func loadDMImage(o DMOptions) (*dmImage, error) {
 	}
 	d.total = ChainOriginBytes(t, chain, d.size, o.RootWant)
 	for _, n := range chain {
-		if _, err := os.Stat(filepath.Join(o.SnapRoot, o.Image, t.Nodes[n].File)); err != nil {
-			return nil, fmt.Errorf("layer of %q missing: %w (run `omloader snapshot verify %s`)", n, err, o.Image)
+		if _, err := os.Stat(filepath.Join(o.SnapRoot, key, t.Nodes[n].File)); err != nil {
+			return nil, fmt.Errorf("layer of %q missing: %w (run `omloader snapshot verify %s`)", n, err, key)
 		}
 	}
 	return d, nil
@@ -140,9 +142,10 @@ func recordOrigin(p *Plan, dry bool) {
 
 // withStack assembles base + chain (loop + dm snapshot stack), runs fn on the final device and tears everything down.
 func withStack(r Runner, o DMOptions, d *dmImage, fn func(dev string) error) error {
+	key := SnapKey(o.Image, o.Instance)
 	var layers []stackLayer
 	for _, n := range d.chain {
-		layers = append(layers, stackLayer{DMName: "oml-x-" + o.Image + "-" + n, Cow: filepath.Join(o.SnapRoot, o.Image, d.tree.Nodes[n].File)})
+		layers = append(layers, stackLayer{DMName: "oml-x-" + key + "-" + n, Cow: filepath.Join(o.SnapRoot, key, d.tree.Nodes[n].File)})
 	}
 	base := d.base
 	if d.squash {
@@ -150,7 +153,7 @@ func withStack(r Runner, o DMOptions, d *dmImage, fn func(dev string) error) err
 		var serr error
 		mnt := o.SquashMnt
 		if mnt == "" {
-			mnt = squashMountDir(o.Image) + "-x"
+			mnt = squashMountDir(key) + "-x"
 		}
 		if base, undo, serr = MountSquashBase(r, d.base, mnt, false); serr != nil {
 			return serr
@@ -160,7 +163,7 @@ func withStack(r Runner, o DMOptions, d *dmImage, fn func(dev string) error) err
 			return fmt.Errorf("%s: inner %s does not match raw_size %d", d.base, SquashRawName, d.size)
 		}
 	}
-	dev, loops, dms, err := buildStackGrow(r, base, "oml-x-"+o.Image+"-base", d.size/512, d.total/512, layers)
+	dev, loops, dms, err := buildStackGrow(r, base, "oml-x-"+key+"-base", d.size/512, d.total/512, layers)
 	defer func() {
 		for i := len(dms) - 1; i >= 0; i-- {
 			r.Run("dmsetup", "remove", dms[i])
@@ -316,7 +319,7 @@ func FlattenDM(r Runner, o DMOptions) (string, error) {
 	}
 	name := o.NewName
 	if name == "" {
-		name = o.Image + "-flat-" + o.Node
+		name = snapmgr.FlatName(SnapKey(o.Image, o.Instance), o.Node)
 	}
 	if !devRe.MatchString(name) {
 		return "", fmt.Errorf("invalid new image name %q", name)
@@ -370,7 +373,7 @@ func FlattenDM(r Runner, o DMOptions) (string, error) {
 		return fail(err)
 	}
 	if d.kvm { // the final node's NVRAM becomes the new image's firmware template
-		if sd := snapmgr.ResolveState(d.tree, o.SnapRoot, o.Image, o.Node); sd != "" {
+		if sd := snapmgr.ResolveState(d.tree, o.SnapRoot, SnapKey(o.Image, o.Instance), o.Node); sd != "" {
 			src := filepath.Join(sd, snapmgr.NVRAMFile)
 			if _, e := os.Stat(src); e == nil {
 				if err := os.MkdirAll(filepath.Join(newDir, "firmware"), 0o755); err != nil {

@@ -8,6 +8,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"omloader/internal/snapmgr"
 	"omloader/internal/snapshot"
 )
 
@@ -42,7 +43,8 @@ func ExportSquashfs(r Runner, snapRoot, image, node, out string) error {
 // FlattenOptions for FlattenOverlay.
 type FlattenOptions struct {
 	SnapRoot, ImagesRoot, Image, Node string
-	NewName                           string // new image name (default <image>-flat-<node>)
+	Instance                          string // instance suffix ("" = the default instance): the snapshot side lives under SnapKey(Image, Instance)
+	NewName                           string // new image name (default <key>-flat-<node>)
 	DryRun                            bool
 }
 
@@ -51,7 +53,8 @@ type FlattenOptions struct {
 // The original image and its snapshots are left untouched. Returns the new image dir.
 // (dm-snapshot / vm flatten is not implemented: TODO.)
 func FlattenOverlay(r Runner, o FlattenOptions) (string, error) {
-	t, err := loadTree(o.SnapRoot, o.Image)
+	key := SnapKey(o.Image, o.Instance) // snapshot side: the instance's tree and layers; imgDir stays the base image's
+	t, err := loadTree(o.SnapRoot, key)
 	if err != nil {
 		return "", err
 	}
@@ -80,7 +83,7 @@ func FlattenOverlay(r Runner, o FlattenOptions) (string, error) {
 	}
 	name := o.NewName
 	if name == "" {
-		name = o.Image + "-flat-" + o.Node
+		name = snapmgr.FlatName(key, o.Node)
 	}
 	if !devRe.MatchString(name) {
 		return "", fmt.Errorf("invalid new image name %q", name)
@@ -91,7 +94,7 @@ func FlattenOverlay(r Runner, o FlattenOptions) (string, error) {
 	}
 	var lowers []string
 	for i := len(chain) - 1; i >= 0; i-- {
-		lowers = append(lowers, filepath.Join(o.SnapRoot, o.Image, chain[i], "upper"))
+		lowers = append(lowers, filepath.Join(o.SnapRoot, key, chain[i], "upper"))
 	}
 	tmpOut, err := r.Run("mktemp", "-d", "/tmp/omloader-flat.XXXXXX")
 	if err != nil {
