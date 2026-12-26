@@ -52,7 +52,7 @@ Wide (CJK) characters take two cells (width-aware padding, truncation, wrapping 
 Layouts: 80x24 is the reference. From 100 columns the lists use wider columns (image names, catalog spec up to 60 cells); from **110 columns** the
 image detail shows the node info (parent, created, size, tags, note) as a side panel on the right and the tree uses the full height.
 
-**Boot with the busybox shell:** the image menu (Space/m) and the tree row menu have *Boot with the busybox shell (this boot only)* (`omloader boot --shell busybox`, see `runtime.shell` in INSTALL.md); it applies to containers/OCI images without a login. **Docker pull (experimental):** Enter on the `dockerhub` source in the Pull tab asks for an image reference (`nginx:alpine`) and pulls it through the mirrors with the bundled `crane` (EXPERIMENTAL, on by default; the source is tagged `(experimental)`; off with `experimental.oci_images: false`).
+**Boot with the busybox shell:** the snapshot tree's row menu has *Boot with the busybox shell (this boot only)* (`omloader boot --shell busybox`, see `runtime.shell` in INSTALL.md); it applies to containers/OCI images without a login. **Docker pull (experimental):** Enter on the `dockerhub` source in the Pull tab asks for an image reference (`nginx:alpine`) and pulls it through the mirrors with the bundled `crane` (EXPERIMENTAL, on by default; the source is tagged `(experimental)`; off with `experimental.oci_images: false`).
 
 **Back navigation:** where `Right` / `o` drills in (Images -> snapshot tree) `Left`, `h`, `Backspace` and `Esc` come back; on the Pull sources list `Left` also returns to Images (in the catalog the search box owns the keys: `Esc`).
 
@@ -103,12 +103,26 @@ removes ephemeral leftovers), **store create / grow** (grow releases the store: 
 
 | Screen | What it does |
 |---|---|
-| Images | name, type (`lxd-vm` / `lxd-container` / `oci (exp.)`), base size, base sha state (`ok`/`MISMATCH`/`-`), snapshot count, current snapshot, last use. **`Enter` boots the image immediately** (continues `current`, no submenu, no confirmation); the image booted last is preselected (`boot.remember_last`). `o`/`→` open the snapshot tree, `e` boots a throwaway copy (ephemeral), `Space`/`m` open the action menu (boot current / throwaway / open tree / dry-run preview), `r` refresh |
-| Image detail | snapshot **tree**: root `base (original image)`, snapshots by label (`[frozen]`, tags, on-disk size), the live state as `● current (you are here)`, ephemeral leftovers as `(ephemeral boot)`; the selection starts on `current` (or the last booted snapshot); the info pane/side panel shows parent/created/size/tags/note. **One-key flow** — `Enter` on `current` (or on the snapshot the live state sits on) boots at once; `Enter` on another frozen snapshot or `base` **reverts the live state to it and boots**; `e` ephemeral boot of the selected state (read-only snapshot / base / throwaway current); `s` create snapshot (one prompt, default label `snap-YYYYMMDD-HHMM`, `Enter` accepts); `r` revert without booting; `d` delete (consequence dialog: merge into the child, or the dm-snapshot refusal with the flatten hint; extra confirmation when the live state is inside the subtree); `Space`/`m` (or `Alt+Enter` / `Ctrl+Enter` where the terminal delivers them: `ESC CR`, `CSI 13;5u`, `CSI 27;5;13~`) the action menu with everything else: boot options, dry-run preview, revert, snapshot, tag, note, delete, flatten, export, prune/GC, verify, details; the shortcuts `t` tag, `n` note, `p` prune/GC, `f` flatten, `x` export, `v` verify, `R` reload stay |
+| Images | name, type (`lxd-vm` / `lxd-container` / `oci (exp.)`), base size, base sha state (`ok`/`MISMATCH`/`-`), snapshot count, current snapshot, last use. The image booted last is preselected (`boot.remember_last`). **Instances** are indented rows under each base image (`#0` = the default instance = the image itself, `#1`, ... or named; see *Instances* below): on an instance row `Enter` boots it (continues its own `current`), `o`/`→` open **its** snapshot tree, `d` deletes it (confirmation), `Space`/`m` the menu; on the base image row `Enter`/`n` open the new-instance form. `Space`/`m` on the base row opens the action menu (new instance / dry-run preview), `r` refresh |
+| Image detail | snapshot **tree**: root `base (original image)`, snapshots by label (`[frozen]`, tags, on-disk size), the live state as `● current (you are here)`, ephemeral leftovers as `(ephemeral boot)`; the selection starts on `current` (or the last booted snapshot); the info pane/side panel shows parent/created/size/tags/note. **One-key flow** — `Enter` on `current` (or on the snapshot the live state sits on) boots at once; `Enter` on another frozen snapshot or `base` **reverts the live state to it and boots**; `s` create snapshot (one prompt, default label `snap-YYYYMMDD-HHMM`, `Enter` accepts); `r` revert without booting; `d` delete (consequence dialog: merge into the child, or the dm-snapshot refusal with the flatten hint; extra confirmation when the live state is inside the subtree); `Space`/`m` (or `Alt+Enter` / `Ctrl+Enter` where the terminal delivers them: `ESC CR`, `CSI 13;5u`, `CSI 27;5;13~`) the action menu with everything else: boot options (boot current / the selected state read-only), dry-run preview, revert, snapshot, tag, note, delete, flatten, export, prune/GC, verify, details; the shortcuts `t` tag, `n` note, `p` prune/GC, `f` flatten, `x` export, `v` verify, `R` reload stay |
 | Pull | configured sources (policy shown; from `sources.yaml`, [docs/sources.md](sources.md)), `m` = cycle the mirror of the selected source (official, auto, tuna, nju, ...; shown as `mirror: X`, used by the catalog load and the pull), `t` = `source test` with timings per mirror, Enter loads the catalog (`images list` backend). **Live search**: once the catalog is shown, just type — letters, digits and space go into the search box (`Search: arch vm_`), the list filters on every key: case-insensitive, every word must be a substring of os, release, variant, arch, type (`vm`/`container`) or `lxc:os/release/variant` (e.g. `arch`, `arch vm`, `debian 12 cloud`); exact/prefix matches first; `N of M` match count; the selection stays on the same image while it still matches. Backspace edits, `Esc` clears the search (a second `Esc` returns to the sources), Up/Down/PgUp/PgDn/Home/End move (position `3/296` + scroll bar), `Enter` opens the pull form of the selected image; while the box has the keyboard use Tab / Shift+Tab to change tab and `F1` for help. `/` in the source list jumps to the search box. Same matcher as `omloader images list --search ...` (`internal/imgsearch`). Pull: name, confirm, background pull with progress bar, speed, ETA, sha256 verification line and the result panel. Offline / policy settings are honoured (`policy.allow_online`, `cache.offline`, `allowed_sources`) |
-| Storage | snapshot store: partition or store file (host fs, size, allocated, ext4 clean/dirty, attached), free space, space guard (`snapshot.retention.min_free_percent`); `c` create / grow store-file wizard (reuses `snapmgr` store code) |
+| Storage | snapshot store: partition or store file (host fs, size, allocated, ext4 clean/dirty, attached), free space, space guard (`snapshot.retention.min_free_percent`); `c` create / grow store-file wizard (reuses `snapmgr` store code), `x` cleanup: what every image, instance and cache directory occupies, per-item remove |
 | Network | like `omloader net status` (`r` refresh, `t` also probes the sources) |
 | Settings | resolved config with the source layer of every key (read-only, like `config show --resolved`) |
+
+### Instances (one base image, many instances)
+
+Every base image row carries its **instances** as indented rows: `#0` is the default instance (the image itself — its tree is
+`<snap-root>/<image>/`), `#1`, `#2`, ... are numbered instances, named ones show their name; each has its own snapshot tree
+(`<snap-root>/<image>-<suffix>/`), data volumes and hostname. The base image row is only the template (read-only, never modified):
+**Enter** or **`n`** opens the new-instance form (optional name, empty = the next free number; prefilled from the base/default
+`init.json`, hostname default = the sanitized key). On an instance row: **Enter** boots it, **`o`** opens its own snapshot tree,
+**`d`** deletes it (confirmation; refused while it is in use), **Space/`m`** the menu. Suffix rules: a number >= 1 (the lowest free
+one is allocated) or a custom name (`[A-Za-z0-9]{1,24}`, no `-`/`_`/`.`); image names may contain `-`, so a key is resolved by
+exact image match first, else split at its last `-`. Metal has no attach: kexec replaces the OS, so instances are **not run in
+parallel** — they are separate systems (own tree, own data, own hostname), not concurrent ones; boots are serialised by
+`/run/omloader/boot.lock`. The CLI mirrors it: `omloader instance create|list|rm`, `boot --image X --instance SFX`,
+`snapshot <op> --instance SFX` and `images rm` for the default instance (INSTALL.md section 8).
 
 ### Reverting on Enter (the one dialog)
 
@@ -124,8 +138,9 @@ Reverting (`Enter` on a frozen snapshot or `base`, and `r`) throws the live stat
 `Enter`/`y` reverts (the current state is discarded) and boots, `K` asks for a snapshot label (default `snap-YYYYMMDD-HHMM`, `Enter` accepts),
 creates that snapshot and then reverts and boots, `Esc`/`n` cancels. If the live state has **no changes** — the image was never booted, or the live
 layer is created lazily at the next boot (the tree shows only the placeholder) — there is nothing to lose and the revert+boot runs without a dialog.
-Booting `current`, ephemeral boots (`e`, the menu) and booting the image from the list never ask. Delete, prune/GC and store operations keep their
-consequence confirmations. Limit: the dialog reports the size written to the live layer, not a file count; "has changes" means the live layer exists.
+Booting `current`, ephemeral boots (the menu) and booting an image or instance from the list never ask. Delete, prune/GC, store and
+instance operations keep their consequence confirmations. Limit: the dialog reports the size written to the live layer, not a file
+count; "has changes" means the live layer exists.
 
 ### Auto-boot countdown and "last booted"
 
@@ -199,7 +214,7 @@ No third-party libraries were added (custom renderer, standard library + `syscal
 
 ## kvm-vm (KVM screen, VM ports)
 
-Images of type `kvm-vm` are marked `[VM]` in the Images list (the line under the list shows profile, firmware and base size). Enter / `e` / the snapshot tree boot them exactly like other types (snapshot choice, ephemeral, read-only base); while the VM runs it owns the screen, and the TUI comes back afterwards with a one-line result (`kvm-vm NAME stopped.` or the failure with the last `qemu.log` line).
+Images of type `kvm-vm` are marked `[VM]` in the Images list (the line under the list shows profile, firmware and base size). Enter / the snapshot tree boot them exactly like other types (snapshot choice, ephemeral, read-only base); while the VM runs it owns the screen, and the TUI comes back afterwards with a one-line result (`kvm-vm NAME stopped.` or the failure with the last `qemu.log` line).
 
 | Key | Where | Action |
 |---|---|---|

@@ -215,13 +215,14 @@ The loader only writes into the image's own COW layer, never into the base image
 
 | Where | Key | Does |
 |---|---|---|
-| Images | `Enter` | boot the image now (continues `current`); the image booted last is preselected |
-| Images | `o` / `→`, `e`, `Space`/`m` | open the snapshot tree, ephemeral (throwaway) boot, action menu |
+| Images | `Enter` / `n` | the base image row is the template: opens the new-instance form (optional name, empty = next free number); on an instance row `Enter` boots that instance (continues its own `current`); the image booted last is preselected |
+| Images | `o` / `→`, `Space`/`m` | open the snapshot tree (of the selected image or instance), action menu; on an instance row `d` deletes it (confirmation) |
 | Snapshot tree | `Enter` on `current` | boot it now (also on the snapshot the live state sits on) |
 | Snapshot tree | `Enter` on a frozen snapshot or `base` | revert the live state to it and boot. **If the live state has changes, one dialog says they will be LOST** (`Enter`/`y` = revert + boot, **`K` = save them as a snapshot first** — label prompt, default `snap-YYYYMMDD-HHMM`, `Enter` accepts — `Esc`/`n` = cancel). No live changes (never booted / created lazily) = no dialog |
-| Snapshot tree | `e`, `s`, `r`, `d`, `Space`/`m` | ephemeral boot of the selected state, create snapshot, revert without booting (same dialog), delete (asks), action menu (also `Alt+Enter`/`Ctrl+Enter` where the terminal sends them) |
+| Snapshot tree | `s`, `r`, `d`, `Space`/`m` | create snapshot, revert without booting (same dialog), delete (asks), action menu (also `Alt+Enter`/`Ctrl+Enter` where the terminal sends them) |
 
-Delete, prune/GC and store operations keep their confirmations; booting and reverting have the single dialog above.
+Delete, prune/GC, store and instance operations keep their confirmations; booting and reverting have the single dialog above.
+Instances — one base image, many instances: [section 8](#8-snapshots-workflow).
 Full key and screen reference, colour/ASCII fallbacks and console-font rules: [tui.md](tui.md). The UI is English only. `boot.ui: shell` or the kernel flag `omloader.ui=shell` boots to a shell instead.
 
 ## 8. Snapshots workflow
@@ -240,6 +241,25 @@ omloader boot --image ubuntu-noble --ephemeral                                # 
 **Snapshots are managed only from the loader (CLI/TUI) before the image is booted.** A running system cannot be snapshotted or reverted: shut it down, return to the loader, then manage snapshots (no hot snapshots).
 Also available: `snapshot tag|untag|note|gc|prune|df|verify|export|flatten` (see [section 13](#13-cli-reference)). Data volumes declared `snapshot: false` live outside the layers and survive `revert`.
 VM guests are `kexec`'d and cannot unmount the store at poweroff, so the store ext4 may need a journal replay at the next loader boot (automatic).
+
+### Instances (one base image, many instances)
+
+One base image spawns several **instances**, each a separate system: its own snapshot tree (`<snap-root>/<image>-<suffix>/`), its own data volumes and its own hostname. A key is `<image>-<suffix>`: the suffix is **empty** (the default instance — the image itself), a **number** >= 1 (the lowest free one is allocated automatically) or a **custom name** (`[A-Za-z0-9]{1,24}`, no `-`/`_`/`.`). Image names may contain `-` (e.g. `ubuntu-24-04`), so a key is resolved by exact image match first, else split at its last `-`.
+
+```sh
+omloader instance create ubuntu-noble                # the next free number
+omloader instance create ubuntu-noble dev            # a custom name
+omloader instance list [--image ubuntu-noble]        # alias: ls
+omloader instance rm ubuntu-noble dev [--with-data]  # its snapshot tree (--with-data: its data volumes too)
+omloader boot --image ubuntu-noble --instance 1      # boot instance 1
+omloader boot --image ubuntu-noble --instance dev    # boot the named instance
+omloader snapshot list ubuntu-noble --instance dev   # that instance's tree
+```
+
+- The default instance **is** the image itself: `instance rm` only deletes suffixed instances; delete the default one with `images rm` (it lists the dependent instances and orphan snap dirs; `--with-data` takes the data volumes too).
+- **TUI**: the Images list shows each image's instances indented below it (`#0` = the default instance, `#1`, ... or named). The base image row is the template: `Enter`/`n` opens the new-instance form (optional name, empty = next free number, prefilled from the base/default `init.json`). On an instance row: `Enter` boots it, `o` opens its own snapshot tree, `d` deletes it ([tui.md](tui.md)).
+- **Not parallel**: metal `kexec`s — booting replaces the running OS, so only one instance runs at a time (boots are serialised by `/run/omloader/boot.lock`, and a running instance is detected best-effort via its `in-use.json` marker). Instances are separate systems, not concurrent ones. (The WSL loader, sharing the kernel, runs them in parallel.)
+- Each instance has its own `init.json` in its snap dir; the first-boot wizard prefills it from the base/default one (hostname default: the sanitized key). `snapshot flatten` of an instance's snapshot defaults to `<key>-flat-<label>`.
 
 ## 9. Configuration reference
 
@@ -466,7 +486,7 @@ OMLOADER partition (ext4/xfs/btrfs, optional)  ── /mnt/snap in the loader
 
 ```
 /mnt/snap/
-├── snapshots/<image>/   SNAP ROOT: tree.json, <id>.cow (VM dm-snapshot layers) or <id>/{upper,work} (container overlay layers), in-use.json
+├── snapshots/<image>/   SNAP ROOT: tree.json, <id>.cow (VM dm-snapshot layers) or <id>/{upper,work} (container overlay layers), in-use.json — one per instance: <image>-<suffix>/ (section 8)
 ├── data/<image>/<vol>   persistent data volumes (dir) or <vol>.img (ext4-file)
 ├── cache/               download cache (blobs, catalog indexes, tmp/*.part)
 ├── omloader/            optional config copies (boot.yaml, sources.yaml, console.conf) — also read here
@@ -533,7 +553,7 @@ usage:
   omloader config validate [-c omloader.yaml] [-i image.yaml]
   omloader config show --resolved [-c omloader.yaml] [-i image.yaml]
   omloader config get [-c omloader.yaml] KEY   (print one resolved value, e.g. boot.default_image; for scripts)
-  omloader boot --image NAME [--snapshot current|base|LABEL] [--ephemeral] [-c global.yaml]
+  omloader boot --image NAME [--snapshot current|base|LABEL] [--ephemeral] [--instance SFX] [-c global.yaml]
             [--images-root DIR] [--snap-root DIR] [--dry-run] [--no-kexec] [--exec-cmd-log FILE]
             [--force] [--ro] [--no-inject] [--data-root DIR]
   omloader tui [-c omloader.yaml] [--images-root DIR] [--snap-root DIR] [--data-root DIR] [--ascii]   (interactive terminal UI; docs/tui.md)
@@ -547,6 +567,10 @@ usage:
             [-c omloader.yaml] [--offline] [--force] [--no-probe] [--compress] [--tmp DIR]
   omloader import lxd-vm PATH --name N --out IMAGES_ROOT [--no-probe] [--compress]   (disk.qcow2 | dir with disk.qcow2 [+lxd.tar.xz])
   omloader images compress NAME [--images-root DIR] [--snapshots-root DIR] [--keep-raw]   (lxd-vm: base.raw -> base.raw.sqfs in place)
+  omloader images rm NAME [--with-data] [--images-root D] [--snap-root D] [--data-root D] [-c omloader.yaml]   (refuses while it runs or has snapshots/instances, unless --with-data)
+  omloader instance create IMAGE [NAME] [--images-root D] [--snap-root D] [-c omloader.yaml]   (no NAME: the next free number; each instance has its own snapshot tree)
+  omloader instance list [--image X] [--images-root D] [--snap-root D] [-c omloader.yaml]   (alias: ls)
+  omloader instance rm IMAGE SUFFIX [--with-data] [--images-root D] [--snap-root D] [-c omloader.yaml]   (deletes the instance's snapshot tree; --with-data: its data volumes too)
   omloader source list|test [NAME] [--mirror M] [-c omloader.yaml] [--offline]   (M: official | auto | a server id from sources.yaml; docs/sources.md)
   omloader source ref IMAGE [--source dockerhub] [--mirror M] [-c omloader.yaml]    (Docker Hub image reference rewritten for a proxy mirror; experimental)
   omloader cache ls|gc [--max-size-gb N] [-c omloader.yaml]
@@ -558,9 +582,10 @@ usage:
 `omloader snapshot` (no arguments):
 
 ```
-usage: omloader snapshot <op> [flags] <image> [args]   common flags: --root SNAPROOT --images-root IMGROOT -c omloader.yaml
+usage: omloader snapshot <op> [flags] <image> [args]   common flags: --root SNAPROOT --images-root IMGROOT --instance SFX -c omloader.yaml
 Snapshots are managed here, in the loader, before the image is booted (no hot snapshots).
 Model: base = the original image (read-only), current = your live state; snapshots are labelled frozen points in between.
+--instance SFX operates on that instance's snapshot tree ("" the default instance = the image itself, a number, or a custom name).
   list <image> [--tree] [--sizes]
   create <image> <label> [--note TEXT] [--tag T]...       freeze the live state as <label>
   revert <image> <label|base> [--keep LABEL]              discard the live state, continue from <label>/base (alias: rollback)
@@ -570,8 +595,8 @@ Model: base = the original image (read-only), current = your live state; snapsho
   tag <image> <label> <tag>...   untag <image> <label> <tag>...   note <image> <label> <text>
   df <image>        verify <image> [--deep]
   export <image> <label> --squashfs OUT (overlay) | --raw OUT | --qcow2 OUT (dm; root, run in the loader)
-  flatten <image> <label> [--name NEW]                    new image NEW (default <image>-flat-<label>); needs root
-Boot: omloader boot --image <image> [--snapshot current|base|<label>] [--ephemeral]   (current continues the live state)
+  flatten <image> <label> [--name NEW] [--compress]                new image NEW (default <image>-flat-<label>); needs root; raw: the target fs must hold the full origin size
+Boot: omloader boot --image <image> [--snapshot current|base|<label>] [--ephemeral] [--instance SFX]   (current continues the live state)
 ```
 
 Store file commands: see [store-file.md](store-file.md). `omloader version` prints the embedded version. Exit codes: 0 ok, 1 error. Commands that mount, loop-attach or `kexec` need root (the loader shell is root).

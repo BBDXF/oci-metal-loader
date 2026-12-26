@@ -212,13 +212,13 @@ guest_defaults:
 
 | 位置 | 按键 | 作用 |
 |---|---|---|
-| Images | `Enter` | 立即启动该镜像（继续 `current`）；上次启动的镜像会被预选 |
-| Images | `o`/`→`、`e`、`Space`/`m` | 打开快照树、一次性（ephemeral）启动、操作菜单 |
+| Images | `Enter` / `n` | base image 行只是模板：打开新建实例表单（名字可选，留空 = 下一个空闲编号）；实例行上 `Enter` 启动该实例（继续它自己的 `current`）；上次启动的镜像会被预选 |
+| Images | `o`/`→`、`Space`/`m` | 打开快照树（选中镜像或实例的）、操作菜单；实例行上 `d` 删除（会确认） |
 | 快照树 | 在 `current` 上 `Enter` | 立即启动（在 live 状态所在的快照上也一样） |
 | 快照树 | 在冻结快照或 `base` 上 `Enter` | 把 live 状态还原到它并启动。**若 live 状态有改动，弹出一个对话框提示改动将丢失**（`Enter`/`y` = 还原并启动，**`K` = 先把当前状态存为快照**——标签默认 `snap-YYYYMMDD-HHMM`，回车接受——`Esc`/`n` = 取消）。没有改动（从未启动/懒创建）则不弹窗 |
-| 快照树 | `e`、`s`、`r`、`d`、`Space`/`m` | 选中状态的一次性启动、创建快照、只还原不启动（同一对话框）、删除（会确认）、操作菜单（终端支持时也可用 `Alt+Enter`/`Ctrl+Enter`） |
+| 快照树 | `s`、`r`、`d`、`Space`/`m` | 创建快照、只还原不启动（同一对话框）、删除（会确认）、操作菜单（终端支持时也可用 `Alt+Enter`/`Ctrl+Enter`） |
 
-删除、prune/GC 和存储操作仍保留确认；启动与还原只有上面这一个对话框。
+删除、prune/GC、存储和实例操作仍保留确认；启动与还原只有上面这一个对话框。实例——一个基础镜像，多个实例：[第 8 节](#8-快照流程)。
 
 完整按键与界面说明、颜色/ASCII 降级、控制台字体规则见 [tui.md](tui.md)。界面目前只有英文。`boot.ui: shell` 或内核参数 `omloader.ui=shell` 可改为启动到 shell。
 
@@ -238,6 +238,25 @@ omloader boot --image ubuntu-noble --ephemeral                                # 
 **快照只能在镜像启动之前，于加载器（命令行/TUI）里创建、回滚、删除。** 正在运行的系统无法打快照或回滚：先关机、回到加载器，再管理快照（不支持热快照）。
 另有 `snapshot tag|untag|note|gc|prune|df|verify|export|flatten`（见[第 13 节](#13-命令行参考)）。声明为 `snapshot: false` 的数据卷在各层之外，`revert` 不会影响它。
 VM 客户系统通过 `kexec` 启动，关机时无法卸载存储，所以下次进入加载器时存储 ext4 可能需要日志回放（自动完成）。
+
+### Instances（一个基础镜像，多个实例）
+
+一个基础镜像可以派生出多个**实例**，每个都是独立的系统：自己的快照树（`<snap-root>/<镜像>-<后缀>/`）、自己的数据卷、自己的主机名。键为 `<镜像>-<后缀>`：后缀可以是**空**（默认实例，就是镜像本身）、**数字** >= 1（自动分配最小空闲号）或**自定义名**（`[A-Za-z0-9]{1,24}`，不含 `-`/`_`/`.`）。镜像名本身可含 `-`（如 `ubuntu-24-04`），所以键的解析先精确匹配镜像名，否则在最后一个 `-` 处拆分。
+
+```sh
+omloader instance create ubuntu-noble                # 下一个空闲编号
+omloader instance create ubuntu-noble dev            # 自定义名
+omloader instance list [--image ubuntu-noble]        # 别名 ls
+omloader instance rm ubuntu-noble dev [--with-data]  # 删它的快照树（--with-data 连数据卷）
+omloader boot --image ubuntu-noble --instance 1      # 启动实例 1
+omloader boot --image ubuntu-noble --instance dev    # 启动具名实例
+omloader snapshot list ubuntu-noble --instance dev   # 该实例的快照树
+```
+
+- 默认实例**就是**镜像本身：`instance rm` 只删带后缀的实例；删默认实例用 `images rm`（会列出依赖它的实例和孤儿快照目录，`--with-data` 连数据卷）。
+- **TUI**：Images 列表里每个镜像下面缩进列出它的实例（`#0` = 默认实例，`#1`……或具名）。base image 行只是模板：`Enter`/`n` 打开新建实例表单（名字可选，留空 = 下一个空闲编号，从基础/默认 `init.json` 预填）。实例行上：`Enter` 启动、`o` 打开它自己的快照树、`d` 删除（见 [tui.md](tui.md)）。
+- **不并行**：metal 是 `kexec`——启动即替换正在运行的系统，所以同一时刻只有一个实例在跑（启动由 `/run/omloader/boot.lock` 串行化，运行中的实例靠 `in-use.json` 标记尽力检测）。实例是彼此独立的系统，不是并发系统。（WSL 加载器共享内核，可以并行跑多个。）
+- 每个实例有自己的 `init.json`（在实例的 snap 目录里）；首次启动向导从基础/默认的那份预填（主机名默认 = 键的 sanitized 形式）。实例快照的 `snapshot flatten` 默认名 `<key>-flat-<label>`。
 
 ## 9. 配置参考
 
@@ -464,7 +483,7 @@ OMLOADER 分区（ext4/xfs/btrfs，可选）  ── 在加载器里是 /mnt/sna
 
 ```
 /mnt/snap/
-├── snapshots/<镜像>/    快照根目录（snap-root）：tree.json、<id>.cow（VM 的 dm-snapshot 层）或 <id>/{upper,work}（容器 overlay 层）、in-use.json
+├── snapshots/<镜像>/    快照根目录（snap-root）：tree.json、<id>.cow（VM 的 dm-snapshot 层）或 <id>/{upper,work}（容器 overlay 层）、in-use.json —— 每个实例一个：<镜像>-<后缀>/（第 8 节）
 ├── data/<镜像>/<卷>      持久数据卷（dir），或 <卷>.img（ext4-file）
 ├── cache/               下载缓存（blob、目录索引、tmp/*.part）
 ├── omloader/            可选的配置副本（boot.yaml、sources.yaml、console.conf）——这里也会被读取
@@ -531,7 +550,7 @@ usage:
   omloader config validate [-c omloader.yaml] [-i image.yaml]
   omloader config show --resolved [-c omloader.yaml] [-i image.yaml]
   omloader config get [-c omloader.yaml] KEY   (print one resolved value, e.g. boot.default_image; for scripts)
-  omloader boot --image NAME [--snapshot current|base|LABEL] [--ephemeral] [-c global.yaml]
+  omloader boot --image NAME [--snapshot current|base|LABEL] [--ephemeral] [--instance SFX] [-c global.yaml]
             [--images-root DIR] [--snap-root DIR] [--dry-run] [--no-kexec] [--exec-cmd-log FILE]
             [--force] [--ro] [--no-inject] [--data-root DIR]
   omloader tui [-c omloader.yaml] [--images-root DIR] [--snap-root DIR] [--data-root DIR] [--ascii]   (interactive terminal UI; docs/tui.md)
@@ -545,6 +564,10 @@ usage:
             [-c omloader.yaml] [--offline] [--force] [--no-probe] [--compress] [--tmp DIR]
   omloader import lxd-vm PATH --name N --out IMAGES_ROOT [--no-probe] [--compress]   (disk.qcow2 | dir with disk.qcow2 [+lxd.tar.xz])
   omloader images compress NAME [--images-root DIR] [--snapshots-root DIR] [--keep-raw]   (lxd-vm: base.raw -> base.raw.sqfs 就地转换)
+  omloader images rm NAME [--with-data] [--images-root D] [--snap-root D] [--data-root D] [-c omloader.yaml]   (refuses while it runs or has snapshots/instances, unless --with-data)
+  omloader instance create IMAGE [NAME] [--images-root D] [--snap-root D] [-c omloader.yaml]   (no NAME: the next free number; each instance has its own snapshot tree)
+  omloader instance list [--image X] [--images-root D] [--snap-root D] [-c omloader.yaml]   (alias: ls)
+  omloader instance rm IMAGE SUFFIX [--with-data] [--images-root D] [--snap-root D] [-c omloader.yaml]   (deletes the instance's snapshot tree; --with-data: its data volumes too)
   omloader source list|test [NAME] [--mirror M] [-c omloader.yaml] [--offline]   (M: official | auto | a server id from sources.yaml; docs/sources.md)
   omloader source ref IMAGE [--source dockerhub] [--mirror M] [-c omloader.yaml]    (Docker Hub image reference rewritten for a proxy mirror; experimental)
   omloader cache ls|gc [--max-size-gb N] [-c omloader.yaml]
@@ -556,9 +579,10 @@ usage:
 `omloader snapshot`（不带参数）：
 
 ```
-usage: omloader snapshot <op> [flags] <image> [args]   common flags: --root SNAPROOT --images-root IMGROOT -c omloader.yaml
+usage: omloader snapshot <op> [flags] <image> [args]   common flags: --root SNAPROOT --images-root IMGROOT --instance SFX -c omloader.yaml
 Snapshots are managed here, in the loader, before the image is booted (no hot snapshots).
 Model: base = the original image (read-only), current = your live state; snapshots are labelled frozen points in between.
+--instance SFX operates on that instance's snapshot tree ("" the default instance = the image itself, a number, or a custom name).
   list <image> [--tree] [--sizes]
   create <image> <label> [--note TEXT] [--tag T]...       freeze the live state as <label>
   revert <image> <label|base> [--keep LABEL]              discard the live state, continue from <label>/base (alias: rollback)
@@ -568,8 +592,8 @@ Model: base = the original image (read-only), current = your live state; snapsho
   tag <image> <label> <tag>...   untag <image> <label> <tag>...   note <image> <label> <text>
   df <image>        verify <image> [--deep]
   export <image> <label> --squashfs OUT (overlay) | --raw OUT | --qcow2 OUT (dm; root, run in the loader)
-  flatten <image> <label> [--name NEW]                    new image NEW (default <image>-flat-<label>); needs root
-Boot: omloader boot --image <image> [--snapshot current|base|<label>] [--ephemeral]   (current continues the live state)
+  flatten <image> <label> [--name NEW] [--compress]                new image NEW (default <image>-flat-<label>); needs root; raw: the target fs must hold the full origin size
+Boot: omloader boot --image <image> [--snapshot current|base|<label>] [--ephemeral] [--instance SFX]   (current continues the live state)
 ```
 
 存储文件命令见 [store-file.md](store-file.md)。`omloader version` 打印内嵌的版本号。退出码：0 成功，1 出错。需要挂载、loop 或 `kexec` 的命令要 root（加载器的 shell 就是 root）。
