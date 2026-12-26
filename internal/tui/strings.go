@@ -5,7 +5,7 @@ package tui
 type Strings struct {
 	Title, Tabs                                                                                                     []string
 	AppName                                                                                                         string
-	HintImages, HintDetail, HintPull, HintStorage, HintNet                                                          string
+	HintBase, HintInstance, HintImages, HintDetail, HintPull, HintStorage, HintNet                                  string
 	HintSettings, HintOp, HintDialog, HintForm, HintHelp                                                            string
 	NoImages, NoSnaps, Loading, Refreshed, Cancelled, Running                                                       string
 	Done, Failed, Close, Yes, No, Cancel, Warning, Error, Info                                                      string
@@ -52,6 +52,7 @@ type Strings struct {
 	ASCIINote                                                                                                       string
 	TooSmall                                                                                                        string
 	MenuBootBB                                                                                                      string
+	NewInstanceTitle, NewInstanceName, NewInstanceHelp                                                              string
 	AutoBootBanner, AutoBootCancelled                                                                               string
 	KVM                                                                                                             KVMStrings
 }
@@ -71,10 +72,12 @@ func English() Strings {
 		AppName: "OCI Metal Loader",
 		Tabs:    []string{"Images", "Pull", "Storage", "Network", "Settings"},
 
-		HintImages:   "Enter:boot  o:snapshots  Space/m:menu  e:ephemeral  r:refresh  S:shell  ?:help",
-		HintDetail:   "Enter:boot  Space/m:menu  e:ephemeral  s:snapshot  r:revert  d:delete  ?:help",
+		HintBase:     "Enter/n:new instance of this base image  Space/m:menu  r:refresh  S:shell  ?:help",
+		HintInstance: "Enter:boot  o:snapshots  d:delete  n:new instance  ?:help",
+		HintImages:   "Enter:boot  n:new  o:snapshots  Space/m:menu  S:shell  ?:help",
+		HintDetail:   "Enter:boot  Space/m:menu  s:snapshot  r:revert  d:delete  ?:help",
 		HintPull:     "Enter:load catalog  m:mirror  t:test  /:search  r:reload  Tab:tabs  Esc:back  ?:help",
-		HintStorage:  "c:create/grow store file  r:refresh  1-5:tabs  ?:help",
+		HintStorage:  "c:create/grow store file  x:cleanup  r:refresh  1-5:tabs  ?:help",
 		HintNet:      "r:refresh  t:test sources  1-5:tabs  ?:help",
 		HintSettings: "Up/Down:scroll  1-5:tabs  ?:help",
 		HintOp:       "Ctrl+C:cancel  l:log  Up/Down:scroll  Enter/Esc:close when finished",
@@ -128,7 +131,10 @@ func English() Strings {
 		StoreDirty: "NOT clean (run `omloader store check`)", StoreClean: "clean",
 
 		MenuBootBB: "Boot with the busybox shell (this boot only)", AutoBootBanner: "Booting %s (%s) in %d s -- press any key to cancel", AutoBootCancelled: "Auto-boot cancelled.",
-		NetTitle: "Network", SettingsTitle: "Settings (read-only, resolved config with source layer)",
+		NewInstanceTitle: "New instance",
+		NewInstanceName:  "Instance name (empty = next free number)",
+		NewInstanceHelp:  "Each instance gets its own filesystem, snapshot tree and hostname. Name: letters and digits only (no '-', '_' or '@'), at most 24 characters; empty = the next free number.",
+		NetTitle:         "Network", SettingsTitle: "Settings (read-only, resolved config with source layer)",
 		HelpTitle:  "Help",
 		HelpScroll: "Up/Down/PgUp/PgDn: scroll    Esc / q / ?: close",
 		HelpPages: []HelpPage{
@@ -143,7 +149,9 @@ func English() Strings {
 			}},
 			{"Images", []string{
 				"Enter       boot the image at once (continues current, no confirmation)",
-				"o / Right   open the snapshot tree (Left, h, Backspace, Esc: back)   e  boot a throwaway copy (ephemeral)",
+				"o / Right   open the snapshot tree (of the selected image or instance) (Left, h, Backspace, Esc: back)",
+				"n           new instance (optional name, empty = next free number; own filesystem, snapshot tree and hostname)",
+				"The base image row is only the template (read-only, never modified): Enter or n creates a new instance of it. Instances (#0, #1, ... or named ones) are listed below it (running / stopped / not started, size, snapshots); each has its own filesystem and snapshot tree. On an instance row: Enter boot, o snapshot tree, d delete, n new, Space/m menu.",
 				"Space or m  action menu (boot options, preview, open tree)     r  refresh the list",
 				"S shell, P power, 1-5 tabs, q / Esc leave.  The image booted last is preselected (boot.remember_last).",
 			}},
@@ -152,8 +160,8 @@ func English() Strings {
 				"Enter on a snapshot or base   revert the live state to it and boot. If the live state has changes ONE dialog",
 				"  says they will be LOST: Enter/y = revert + boot, K = save them as a snapshot first (label prompt, default",
 				"  snap-YYYYMMDD-HHMM, Enter accepts), Esc/n = cancel. No changes -> no dialog.",
-				"Space or m   action menu: boot read-only / throwaway, preview, revert, snapshot, tag, note, delete, flatten, export, verify, details",
-				"e  ephemeral boot of the selected state     s  create snapshot (one label prompt)     r  revert without booting (same dialog)",
+				"Space or m   action menu: boot read-only, preview, revert, snapshot, tag, note, delete, flatten, export, verify, details",
+				"s  create snapshot (one label prompt)     r  revert without booting (same dialog)",
 				"d  delete snapshot (asks, explains the merge)     p  prune / GC (asks)     t tag  n note  f flatten  x export  v verify  R reload",
 				"Alt+Enter / Ctrl+Enter (where the terminal sends them) also open the menu.",
 				"Colours: base bold, current green, frozen cyan, ephemeral yellow, #tags magenta, sizes dim.",
@@ -171,7 +179,7 @@ func English() Strings {
 				"When finished a result panel stays (success / failure, elapsed time): Enter or Esc dismisses it.",
 			}},
 			{"Storage / Network / Settings", []string{
-				"Storage: c create / grow the store file wizard (confirmation explains the effect), r refresh",
+				"Storage: c create / grow the store file wizard (confirmation explains the effect), x cleanup (delete broken or unwanted images, instances, orphaned snapshot trees, clear the download cache; asks first, refuses running ones), r refresh",
 				"Network: r refresh, t also probe the sources     Settings: read-only resolved config, scroll",
 			}},
 			{"Dialogs", []string{

@@ -124,6 +124,49 @@ type Service interface {
 	Settings() ([]string, error)
 }
 
+// CleanItem is one removable thing in the Storage cleanup list.
+type CleanItem struct {
+	Kind    string // image | instance | orphan | cache
+	Name    string
+	Image   string
+	Size    int64
+	Problem string   // why an image is broken ("" = healthy)
+	Running bool     // a guest is up: not removable
+	Deps    []string // snapshot trees / instances that belong to an image
+}
+
+// Cleaner is the optional capability behind Storage > x (cleanup): list and
+// remove images, instances (and orphaned snapshot trees) and the download cache.
+type Cleaner interface {
+	CleanupList() ([]CleanItem, error)
+	CleanupRemove(it CleanItem, withData bool) error
+}
+
+// InstanceRow is one instance of an image, shown under the image on the Images
+// list: the default instance (suffix "", shown #0), numbered ones (<image>-N)
+// and custom-named ones (<image>-<name>).
+type InstanceRow struct {
+	Suffix  string // "" = the default instance (key <image>), "N" = <image>-N, or a name
+	Exists  bool   // has a snapshot tree on disk (booted at least once)
+	Running bool
+	Size    int64 // bytes of its snapshot tree / write layers
+	Snaps   int   // snapshots in its tree
+	Note    string
+}
+
+// InstanceInfoer is the optional capability to list the instances of an image
+// (running or kept on disk) with their state and size.
+type InstanceInfoer interface {
+	Instances(image string) []InstanceRow
+}
+
+// InstanceStore is the optional capability to list the instance suffixes an
+// image already has on disk (each with its own durable snapshot tree), whether
+// or not they are running right now.
+type InstanceStore interface {
+	KnownInstances(image string) []string
+}
+
 // BootRequest asks the caller to run `omloader boot` after the TUI has restored the terminal.
 type BootRequest struct {
 	Image, Snapshot string

@@ -742,9 +742,10 @@ func TestImagesEnterBootsCurrentImmediately(t *testing.T) {
 	}
 	m, _ = newModel(t, true)
 	m.Update(R('j'))
-	m.Update(R('e'))
-	if m.Result().Boot != (BootRequest{Image: "deb", Snapshot: "current", Ephemeral: true}) {
-		t.Fatalf("e = ephemeral: %+v", m.Result())
+	m.Update(R('n')) // the new-instance form; empty name = next free number
+	keys(m, "\n")
+	if b := m.Result().Boot; b.Image != "deb" || b.Suffix != "1" {
+		t.Fatalf("n = new parallel instance: %+v", m.Result())
 	}
 	m, _ = newModel(t, true)
 	m.Update(R('o'))
@@ -756,16 +757,16 @@ func TestImagesEnterBootsCurrentImmediately(t *testing.T) {
 func TestImagesMenu(t *testing.T) {
 	m, f := newModel(t, true)
 	m.Update(R(' '))
-	mustHave(t, m, "Boot current", "throwaway", "Open the snapshot tree", "Preview")
-	m.Update(R('4'))
+	mustHave(t, m, "Boot current", "Open the snapshot tree", "Preview")
+	m.Update(R('3'))
 	waitOp(t, m)
 	if !f.called("preview alpine current") || m.Done() {
 		t.Fatalf("%v", f.calls)
 	}
 	m.Update(N("enter"))
 	m.Update(R('m'))
-	m.Update(R('2'))
-	if m.Result().Boot != (BootRequest{Image: "alpine", Snapshot: "current", Ephemeral: true}) {
+	m.Update(R('1'))
+	if m.Result().Boot != (BootRequest{Image: "alpine", Snapshot: "current"}) {
 		t.Fatalf("%+v", m.Result())
 	}
 }
@@ -869,13 +870,13 @@ func TestKeyBars(t *testing.T) {
 	}
 	m.Update(R('o'))
 	b := m.View().Lines()[23]
-	for _, w := range []string{"Enter:boot", "Space/m:menu", "e:ephemeral", "s:snapshot", "r:revert", "d:delete", "?:help"} {
+	for _, w := range []string{"Enter:boot", "Space/m:menu", "s:snapshot", "r:revert", "d:delete", "?:help"} {
 		if !strings.Contains(b, w) {
 			t.Fatalf("detail bar lacks %q: %q", w, b)
 		}
 	}
 	m.Update(R('?'))
-	mustHave(t, m, "Space or m", "ephemeral")
+	mustHave(t, m, "Space or m")
 }
 
 // openAt opens the alpine tree and selects the row with the given label ("" = base).
@@ -998,22 +999,6 @@ func TestKeysRevertEphemeralSnapshotMenu(t *testing.T) {
 		t.Fatalf("r: %v", f.calls)
 	}
 	mustHave(t, m, "reverted to a")
-	m.Update(R('e')) // selected snapshot read-only (ephemeral): never asks, never reverts
-	if m.Result().Boot != (BootRequest{Image: "alpine", Snapshot: "a", Ephemeral: true}) {
-		t.Fatalf("e on snapshot: %+v", m.Result())
-	}
-	m, f = newModel(t, true)
-	openAt(m, "")
-	m.Update(R('e'))
-	if m.Result().Boot != (BootRequest{Image: "alpine", Snapshot: "base", Ephemeral: true}) || f.called("revert") {
-		t.Fatalf("e on base: %+v", m.Result())
-	}
-	m, _ = newModel(t, true)
-	m.Update(R('o'))
-	m.Update(R('e')) // live row: throwaway current
-	if m.Result().Boot != (BootRequest{Image: "alpine", Snapshot: "current", Ephemeral: true}) {
-		t.Fatalf("e on current: %+v", m.Result())
-	}
 }
 
 func TestRowMenu(t *testing.T) {
@@ -1028,14 +1013,14 @@ func TestRowMenu(t *testing.T) {
 	m, f = newModel(t, true)
 	openAt(m, "a")
 	m.Update(R('m'))
-	for i := 0; i < 4; i++ {
+	for i := 0; i < 3; i++ {
 		m.Update(N("down"))
 	}
-	m.Update(N("enter")) // 5th item: revert without boot -> the dialog
+	m.Update(N("enter")) // 4th item: revert without boot -> the dialog
 	mustHave(t, m, "will be LOST")
 	m.Update(N("esc"))
 	m.Update(R('m'))
-	for i := 0; i < 8; i++ {
+	for i := 0; i < 7; i++ {
 		m.Update(N("down"))
 	}
 	m.Update(N("enter"))

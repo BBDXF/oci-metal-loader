@@ -4,7 +4,10 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
+
+	"omloader/internal/snapmgr"
 )
 
 // bootNow ends the TUI with a boot request; there is no confirmation (the key bar says what Enter does).
@@ -22,6 +25,37 @@ func (m *Model) bootNowSuffix(image, suffix, snapshot string, eph bool) {
 		lb.RememberBoot(image, snapshot, eph)
 	}
 	m.res, m.done = Result{Kind: ResBoot, Boot: BootRequest{Image: image, Snapshot: snapshot, Ephemeral: eph, Suffix: suffix}}, true
+}
+
+// newInstance opens the new-instance form: an optional name (blank = the next
+// free number). Each instance gets its own filesystem layer, durable snapshot
+// tree and hostname (snapmgr.Key rules: <image>, <image>-N or <image>-<name>).
+func (m *Model) newInstance(image string) {
+	used := m.usedSuffixes(image)
+	next := snapmgr.NextSuffix(used)
+	if next == "" && !m.instMode(image) {
+		next = "1" // no instance rows (legacy): the image row is instance 0
+		for used[next] {
+			next = strconv.Itoa(mustAtoi(next) + 1)
+		}
+	}
+	m.form(L.NewInstanceTitle, []string{L.NewInstanceHelp}, []string{L.NewInstanceName}, []string{""}, func(v []string) {
+		sfx := strings.TrimSpace(v[0])
+		if sfx == "" {
+			sfx = next
+		}
+		if err := m.checkInstanceName(image, sfx); err != nil {
+			m.message(L.Warning, true, err.Error())
+			return
+		}
+		m.bootNowSuffix(image, sfx, "current", false)
+	})
+}
+
+// mustAtoi parses a suffix produced by this package (always a valid number here).
+func mustAtoi(s string) int {
+	n, _ := strconv.Atoi(s)
+	return n
 }
 
 // bootBB boots like bootNow but forces the busybox console shell for this one boot (omloader boot --shell busybox).
@@ -159,18 +193,6 @@ func (m *Model) revertKey(row TreeRow) {
 	})
 }
 
-// ephemeralKey is `e`: boot the selected state on a throwaway layer (nothing is kept).
-func (m *Model) ephemeralKey(row TreeRow) {
-	switch {
-	case row.IsBase:
-		m.bootNow(m.image, "base", true)
-	case row.Node.Live || row.Node.Ephemeral || snapLabel(row) == "":
-		m.bootNow(m.image, "current", true)
-	default:
-		m.bootNow(m.image, snapLabel(row), true)
-	}
-}
-
 // snapshotKey is `s`: one prompt, the label (default snap-YYYYMMDD-HHMM; Enter accepts).
 func (m *Model) snapshotKey() {
 	defer func() { m.dlg.Replace = true }()
@@ -196,13 +218,13 @@ func (m *Model) imageMenu() {
 		return
 	}
 	img := m.images[m.isel].Name
-	items := []string{L.MenuBootCurrent, L.MenuBootThrow, L.MenuOpenTree, L.MenuPreview, L.MenuBootBB, L.Cancel}
+	items := []string{L.MenuBootCurrent, L.MenuOpenTree, L.MenuPreview, L.MenuBootBB, L.Cancel}
 	if isKVM(m.images[m.isel]) && m.kvmSvc() != nil { // no busybox shell for a VM; the KVM screen instead
-		items = []string{L.MenuBootCurrent, L.MenuBootThrow, L.MenuOpenTree, L.MenuPreview, L.KVM.MenuKVM, L.Cancel}
+		items = []string{L.MenuBootCurrent, L.MenuOpenTree, L.MenuPreview, L.KVM.MenuKVM, L.Cancel}
 	}
-	kvm := items[4] == L.KVM.MenuKVM
+	kvm := items[3] == L.KVM.MenuKVM
 	m.menu(img, items, func(i int) {
-		if i == 4 && kvm {
+		if i == 3 && kvm {
 			m.openKVM()
 			return
 		}
@@ -210,12 +232,10 @@ func (m *Model) imageMenu() {
 		case 0:
 			m.bootNow(img, "current", false)
 		case 1:
-			m.bootNow(img, "current", true)
-		case 2:
 			m.OpenImage(img)
-		case 3:
+		case 2:
 			m.dryRun(img, "current", false)
-		case 4:
+		case 3:
 			m.bootBB(img, "current")
 		}
 	})
@@ -237,7 +257,6 @@ func (m *Model) rowMenu(row TreeRow) {
 	case label != "":
 		add(fmt.Sprintf(L.MenuBootSelROFmt, label), func() { m.bootNow(m.image, label, true) })
 	}
-	add(L.MenuBootThrow, func() { m.bootNow(m.image, "current", true) })
 	add(L.MenuPreview, func() { m.dryRun(m.image, "current", false) })
 	if row.IsBase || label != "" {
 		add(L.MenuRevert, func() { m.revertKey(row) })
@@ -280,8 +299,11 @@ func (m *Model) selectLast() {
 	img, _ := lb.LastBoot()
 	for i, im := range m.images {
 		if im.Name == img {
-			m.isel = i
-			m.itop = keepVisible(i, 0, m.bodyRows()-1)
+			m.isel, m.isub = i, 0
+			if m.instMode(im.Name) {
+				m.isub = 1 // the image's first instance: Enter continues it
+			}
+			m.itop = keepVisible(m.flatIndex(), 0, m.bodyRows()-1)
 			return
 		}
 	}

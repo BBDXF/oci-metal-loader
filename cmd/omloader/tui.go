@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"syscall"
@@ -833,6 +834,116 @@ func (s *realSvc) Settings() ([]string, error) {
 func fileExists(p string) bool { _, err := os.Stat(p); return err == nil }
 
 var _ tui.Service = (*realSvc)(nil)
+
+// baseImages is the set of base image directories under imagesRoot — the
+// isImage predicate of snapmgr.SplitKey on the listing side.
+func (s *realSvc) baseImages() map[string]bool {
+	m := map[string]bool{}
+	if ents, err := os.ReadDir(s.imagesRoot); err == nil {
+		for _, e := range ents {
+			if e.IsDir() {
+				m[e.Name()] = true
+			}
+		}
+	}
+	return m
+}
+
+// KnownInstances implements tui.InstanceStore: the instance suffixes of an
+// image that have a snapshot tree on disk (<snap-root>/<image>-<suffix>/tree.json,
+// suffix != ""; the default instance's tree is <snap-root>/<image>).
+func (s *realSvc) KnownInstances(image string) []string {
+	images := s.baseImages()
+	ents, err := os.ReadDir(s.snapRoot)
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, e := range ents {
+		if !e.IsDir() || !fileExists(filepath.Join(s.snapRoot, e.Name(), "tree.json")) {
+			continue
+		}
+		if img, sfx, ok := snapmgr.SplitKey(e.Name(), func(name string) bool { return images[name] }); ok && img == image && sfx != "" {
+			out = append(out, sfx)
+		}
+	}
+	return out
+}
+
+var _ tui.InstanceStore = (*realSvc)(nil)
+
+// CleanupList / CleanupRemove implement tui.Cleaner (Storage > x).
+func (s *realSvc) cleaner() cleaner {
+	return cleaner{cfgPath: s.cfgPath, imagesRoot: s.imagesRoot, snapRoot: s.snapRoot, dataRoot: s.dataRoot}
+}
+
+func (s *realSvc) CleanupList() ([]tui.CleanItem, error) {
+	es, err := s.cleaner().list()
+	if err != nil {
+		return nil, err
+	}
+	out := make([]tui.CleanItem, 0, len(es))
+	for _, e := range es {
+		out = append(out, tui.CleanItem{Kind: e.Kind, Name: e.Name, Image: e.Image, Size: e.Size, Problem: e.Problem, Running: e.Running, Deps: e.Deps})
+	}
+	return out, nil
+}
+
+func (s *realSvc) CleanupRemove(it tui.CleanItem, withData bool) error {
+	return s.cleaner().removeEntry(cleanEntry{Kind: it.Kind, Name: it.Name, Image: it.Image}, withData)
+}
+
+var _ tui.Cleaner = (*realSvc)(nil)
+
+// Instances implements tui.InstanceInfoer: every instance of an image, running
+// or kept on disk, with snapshot-tree size and snapshots. The default instance
+// (suffix "", key = the image name) is always listed, even before its first
+// boot; numbered and named ones only when they exist or run. Running is the
+// in-use.json marker (best effort on metal: a kexec'd guest that rebooted into
+// its own kernel is not detectable from here).
+func (s *realSvc) Instances(image string) []tui.InstanceRow {
+	sfxs := map[string]bool{"": true}
+	for _, n := range s.KnownInstances(image) {
+		sfxs[n] = true
+	}
+	c := s.cleaner()
+	var out []tui.InstanceRow
+	for n := range sfxs {
+		key := snapmgr.Key(image, n)
+		row := tui.InstanceRow{Suffix: n, Running: c.running(key), Size: dirSize(filepath.Join(s.snapRoot, key)), Exists: fileExists(filepath.Join(s.snapRoot, key, "tree.json"))}
+		if st, err := snapmgr.Open(s.snapRoot, key, false); err == nil && row.Exists {
+			row.Snaps = len(st.Tree.Labels())
+		}
+		out = append(out, row)
+	}
+	sort.Slice(out, func(i, j int) bool { return suffixLess(out[i].Suffix, out[j].Suffix) })
+	return out
+}
+
+// suffixLess orders instance rows: the default instance first, then numbered
+// ones ascending, then named ones alphabetically.
+func suffixLess(a, b string) bool {
+	if a == "" {
+		return b != ""
+	}
+	if b == "" {
+		return false
+	}
+	na, ea := strconv.Atoi(a)
+	nb, eb := strconv.Atoi(b)
+	switch {
+	case ea == nil && eb == nil:
+		return na < nb
+	case ea == nil:
+		return true // numbers before names
+	case eb == nil:
+		return false
+	default:
+		return a < b
+	}
+}
+
+var _ tui.InstanceInfoer = (*realSvc)(nil)
 
 // catalogDeadline bounds one catalog load in the TUI: a few network timeouts (at least 30 s, at most 90 s).
 func catalogDeadline(c *config.Config) time.Duration {

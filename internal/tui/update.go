@@ -6,6 +6,8 @@ import (
 	"io"
 	"sort"
 	"strings"
+
+	"omloader/internal/snapmgr"
 )
 
 // Update handles one key.
@@ -224,11 +226,23 @@ func (m *Model) RefreshImages() {
 	if m.isel < 0 {
 		m.isel = 0
 	}
+	m.loadInstances()
 }
 
 func (m *Model) imagesKey(k Key, act string) {
-	m.isel = moveSel(act, m.isel, len(m.images), m.bodyRows())
-	m.itop = keepVisible(m.isel, m.itop, m.bodyRows()-1)
+	fl := m.flat()
+	if i := moveSel(act, m.flatIndex(), len(fl), m.bodyRows()); len(fl) > 0 {
+		m.setFlat(i)
+	}
+	m.itop = keepVisible(m.flatIndex(), m.itop, m.bodyRows()-1)
+	if m.isub > 0 {
+		m.instanceKey(k, act)
+		return
+	}
+	if m.instMode(m.curImage()) {
+		m.imageRowKey(k, act)
+		return
+	}
 	switch {
 	case act == "select":
 		if len(m.images) > 0 {
@@ -238,9 +252,9 @@ func (m *Model) imagesKey(k Key, act string) {
 		if len(m.images) > 0 {
 			m.OpenImage(m.images[m.isel].Name)
 		}
-	case k.Rune == 'e' && k.Name == "":
+	case k.Rune == 'n' && k.Name == "":
 		if len(m.images) > 0 {
-			m.bootNow(m.images[m.isel].Name, "current", true)
+			m.newInstance(m.images[m.isel].Name) // own filesystem layer, snapshot tree and hostname
 		}
 	case k.Rune == ' ' && k.Name == "" || k.Rune == 'm' && k.Name == "" || k.Name == "menu":
 		m.imageMenu()
@@ -402,8 +416,6 @@ func (m *Model) detailKey(k Key, act string) {
 		m.enterRow(row)
 	case r == ' ' || r == 'm' || k.Name == "menu":
 		m.rowMenu(row)
-	case r == 'e':
-		m.ephemeralKey(row)
 	case r == 's' || r == 'c':
 		m.snapshotKey()
 	case r == 'r':
@@ -572,7 +584,7 @@ func (m *Model) flattenForm(row TreeRow) {
 		return
 	}
 	m.form(L.FlattenTitle+" "+label, []string{"Creates a new image with the snapshot merged into the base (needs root; may take a while)."},
-		[]string{L.FieldName}, []string{m.image + "-flat-" + label}, func(v []string) {
+		[]string{L.FieldName}, []string{snapmgr.FlatName(m.image, label)}, func(v []string) {
 			name, img := strings.TrimSpace(v[0]), m.image
 			m.startOp("flatten "+img+"@"+label+" -> "+name, func(ctx context.Context, w io.Writer) error {
 				return m.Svc.Flatten(ctx, img, label, name, w)

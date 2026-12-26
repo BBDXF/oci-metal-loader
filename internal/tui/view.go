@@ -150,6 +150,12 @@ func (m *Model) hint() string {
 	case ScrSettings:
 		return L.HintSettings
 	}
+	if m.Screen == ScrImages && m.isub > 0 {
+		return L.HintInstance
+	}
+	if m.Screen == ScrImages && m.isub == 0 && m.instMode(m.curImage()) {
+		return L.HintBase
+	}
 	if m.Screen == ScrImages && len(m.images) > 0 && m.isel < len(m.images) && isKVM(m.images[m.isel]) && m.kvmSvc() != nil {
 		return L.KVM.HintImages
 	}
@@ -263,10 +269,34 @@ func (m *Model) drawImages(c *Canvas) {
 		}
 		return
 	}
-	m.putPos(c, m.H-2, m.isel, len(m.images))
+	fl := m.flat()
+	m.putPos(c, m.H-2, m.flatIndex(), len(fl))
 	vis := m.bh() - 1
-	for i := 0; i < vis && m.itop+i < len(m.images); i++ {
-		im := m.images[m.itop+i]
+	for i := 0; i < vis && m.itop+i < len(fl); i++ {
+		fr := fl[m.itop+i]
+		im := m.images[fr.img]
+		sel := m.itop+i == m.flatIndex()
+		y := 2 + i
+		cell := func(t string, wd int, st Style) seg { return seg{pad(t, wd) + " ", st} }
+		if fr.sub > 0 {
+			in := m.inst[im.Name][fr.sub-1]
+			state, sst := "stopped", StDim
+			switch {
+			case in.Running:
+				state, sst = "running", StOK
+			case !in.Exists:
+				state = "not started"
+			}
+			snaps := "-"
+			if in.Exists {
+				snaps = fmt.Sprint(in.Snaps)
+			}
+			m.putSegs(c, 0, y, w-1, []seg{
+				cell(trunc(m.instLabel(im.Name, in.Suffix, nw), nw), nw, StNormal), cell(state, 13, sst), cell(human(in.Size), 9, StFaint), cell("", 8, StNormal),
+				cell(snaps, 5, StNormal), cell("", 12, StCur), {"", StFaint},
+			}, sel)
+			continue
+		}
 		cur := im.Current
 		if cur == "" {
 			cur = L.BaseNode
@@ -282,18 +312,24 @@ func (m *Model) drawImages(c *Canvas) {
 		if im.Err != "" {
 			base = "ERROR"
 		}
-		sel := m.itop+i == m.isel
-		x := 0
-		y := 2 + i
-		cell := func(t string, wd int, st Style) seg { return seg{pad(t, wd) + " ", st} }
-		_ = x
+		if m.instMode(im.Name) { // base image row: the template only; its instances are the rows below
+			m.putSegs(c, 0, y, w-1, []seg{
+				cell(trunc(im.Name, nw), nw, StBase), cell(typeLabel(im), 13, typeStyle(im)), cell(human(im.Size), 9, StFaint), cell(base, 8, bst),
+				cell("", 5, StNormal), cell("", 12, StCur), {"", StFaint},
+			}, sel)
+			continue
+		}
 		m.putSegs(c, 0, y, w-1, []seg{
 			cell(trunc(im.Name, nw), nw, StBase), cell(typeLabel(im), 13, typeStyle(im)), cell(human(im.Size), 9, StFaint), cell(base, 8, bst),
 			cell(fmt.Sprint(im.Snaps), 5, StNormal), cell(trunc(cur, 12), 12, StCur), {used, StFaint},
 		}, sel)
 	}
-	m.drawScroll(c, w-1, 2, vis, len(m.images), m.itop)
-	if im := m.images[m.isel]; im.Err != "" {
+	m.drawScroll(c, w-1, 2, vis, len(fl), m.itop)
+	if im := m.images[m.isel]; m.isub > 0 {
+		if _, in, ok := m.curInstance(); ok && in.Note != "" {
+			c.Put(1, m.H-3, trunc(in.Note, w-2), StCur)
+		}
+	} else if im.Err != "" {
 		c.Put(1, m.H-3, trunc(im.Err, w-2), StErr)
 	} else if isKVM(im) {
 		c.Put(1, m.H-3, trunc(fmt.Sprintf(L.KVM.ImgLine, orDash(im.Profile), orDash(im.Firmware), human(im.Size)), w-2), StCur)
@@ -575,6 +611,7 @@ func (m *Model) drawStorage(c *Canvas) {
 	c.Put(1, 1, L.StoreTitle, StBold)
 	if m.storeErr != "" {
 		c.Put(2, 3, trunc(m.storeErr, m.W-4), StErr)
+		m.drawCleanup(c, 5)
 		return
 	}
 	rows := [][2]string{{"kind", s.Kind}, {"path", s.Path}, {"host fs", s.HostFS}}
@@ -613,6 +650,7 @@ func (m *Model) drawStorage(c *Canvas) {
 		y++
 		c.Put(2, y, trunc(n, m.W-4), StDim)
 	}
+	m.drawCleanup(c, y+2)
 }
 
 func (m *Model) drawLines(c *Canvas, lines []string, top int, title string) {
@@ -873,6 +911,20 @@ func shortVer(v string) string {
 		return v[:i]
 	}
 	return v
+}
+
+// instLabel is the name cell of an instance row: a tree branch, #N / the name
+// and (when the column is wide enough) the instance's key <image>-<suffix>.
+func (m *Model) instLabel(image, suffix string, w int) string {
+	branch := "\u2514"
+	if m.Th.ASCII {
+		branch = "`-"
+	}
+	s := fmt.Sprintf("  %s %s", branch, instDisplayName(suffix))
+	if full := s + "  " + instKey(image, suffix); strWidth(full) <= w {
+		return full
+	}
+	return s
 }
 
 // opLineStyle colours an operation log line by its prefix: warnings yellow, errors red,
