@@ -1,5 +1,5 @@
 #!/bin/bash
-# Run ON THE REMOTE. Snapshot model e2e (base + one live "current", labelled snapshots, revert, delete/merge, ephemeral boots, prune, flatten). Guest boots go through the loader as usual; snapshot CLI operations
+# Run ON THE REMOTE. Snapshot model e2e (base + one live "current", labelled snapshots, revert, delete/merge, ephemeral boots, prune, flatten, instances). Guest boots go through the loader as usual; snapshot CLI operations
 # (they need root: mounts, loop, dm) run inside the loader VM via the omloader.hook=1 stage-disk mechanism.
 # Env: SKIP_BUILD=1 reuse artifacts (ISO, fixtures, disk)  SKIP_ISO=1 only skip the ISO rebuild  NO_VM=1 skip the VM-fixture part
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"; O=$ROOT/out; W=$ROOT/work; T=$ROOT/test
@@ -24,9 +24,9 @@ cp --sparse=always $O/usb.raw $O/usb-run.raw; export DISK=$O/usb-run.raw
 
 clean() { tr -d '\r' < $W/$1.log | sed 's/\x1b\[[0-9;]*[mK]//g' > $W/$1.clean; }
 val() { grep -o "$2=[0-9a-z,.-]*" $W/$1.clean | tail -1 | cut -d= -f2; }
-guest() { # log image snapshot [marker]
-  NAME=$2 SNAP=$3 EXTRA="${4:+omloader.marker=$4}" LOG=$W/$1.log $T/run-kvm.sh > /dev/null; clean $1
-  echo "--- $1 (image=$2 snapshot=$3) serial excerpt:"; grep -E 'OMLOADER_(COUNTER|MARKS|DATA_EXT4|GUEST_OK)|adapter applied|space guard|error:' $W/$1.clean | tail -8; }
+guest() { # log image snapshot [marker] [instance]
+  NAME=$2 SNAP=$3 EXTRA="${4:+omloader.marker=$4}${5:+ omloader.instance=$5}" LOG=$W/$1.log $T/run-kvm.sh > /dev/null; clean $1
+  echo "--- $1 (image=$2 snapshot=$3${5:+ instance=$5}) serial excerpt:"; grep -E 'OMLOADER_(COUNTER|MARKS|DATA_EXT4|GUEST_OK)|adapter applied|space guard|error:' $W/$1.clean | tail -8; }
 sect() { sed -n "/TAG:$2:BEGIN/,/TAG:$2:END/p" $W/$1.clean; }
 rc() { sect $1 $2 | grep -o 'RC=[0-9]*' | tail -1 | cut -d= -f2; }
 hook() { # log  (hook body on stdin)
@@ -36,6 +36,7 @@ hook() { # log  (hook body on stdin)
   printf 'guest_defaults:\n  vm_root_size: off\n' > $W/hk/vmoff.yaml   # flatten/export of the 1 GiB fixture must not use the default 20G grown origin (does not fit the test disk)
   { cat <<'HEAD'
 S="--root /mnt/snap/snapshots --images-root /mnt/images/omloader/images"
+I="--images-root /mnt/images/omloader/images --snap-root /mnt/snap/snapshots"   # the instance/images-rm commands spell the snap root --snap-root
 t() { n=$1; shift; echo "TAG:$n:BEGIN"; "$@" 2>&1; echo "TAG:$n:RC=$?"; echo "TAG:$n:END"; }
 omloader() { command omloader "$@"; }
 HEAD
@@ -271,5 +272,99 @@ eq "$(rc hv5 verify)" 0 "hv5: verify --deep (sha256 of the .sqfs)"
 guest v9 omlfixture-cflat ""
 eq "$(val v9 OMLOADER_COUNTER)" "4" "v9: after revert C1 the compressed-base VM is back at C1's state + 1 (3 -> 4)"
 fi
+
+# ================= Instances =================
+# One base image, many instances: each has its own snapshot tree, data volumes and hostname; the
+# default instance is the image itself (#0 in the TUI). NOT parallel: kexec replaces the OS, so
+# instances are separate systems booted one at a time. omloci carries the whole flow and is removed
+# at the very end (images rm --with-data); the VM part adds one omlfixture instance.
+hook hi1 <<'BODY'
+t create1 omloader instance create omloci $I
+t create_auto omloader instance create omloci $I
+t create_dev omloader instance create omloci dev $I
+t dirs sh -c 'ls /mnt/snap/snapshots | tr "\n" " "'
+t list omloader instance list $I
+t list_img omloader instance list --image omloci $I
+t badsuffix omloader instance create omloci 'a-b' $I
+t dupname omloader instance create omloci 1 $I
+t rm_default omloader instance rm omloci '' $I
+t rm_missing omloader instance rm omloci 9 $I
+t snap_fresh omloader snapshot create omloci I1 --instance 1 $S
+BODY
+sect hi1 create1 | grep -q 'created instance omloci-1' && pass "hi1: instance create: the next free number" || fail "hi1: create1: $(sect hi1 create1 | tr '\n' ' ')"
+sect hi1 create_auto | grep -q 'created instance omloci-2' && pass "hi1: instance create again: 2 (numbers skip the taken ones)" || fail "hi1: create_auto: $(sect hi1 create_auto | tr '\n' ' ')"
+sect hi1 create_dev | grep -q 'created instance omloci-dev' && pass "hi1: instance create dev (custom name)" || fail "hi1: create_dev: $(sect hi1 create_dev | tr '\n' ' ')"
+sect hi1 dirs | grep -qw omloci-1 && sect hi1 dirs | grep -qw omloci-2 && sect hi1 dirs | grep -qw omloci-dev && pass "hi1: the three tree dirs exist" || fail "hi1: dirs: $(sect hi1 dirs)"
+[ "$(sect hi1 list_img | grep -c stopped)" = 4 ] && sect hi1 list_img | grep -qE '^omloci ' && pass "hi1: instance list --image: the default instance + the 3, all stopped" || fail "hi1: list_img: $(sect hi1 list_img | tr '\n' ' ')"
+# 7 = omloci (default) + its 3 new instances + omlfixture (default) + omlfixture-flat + omlfixture-cflat
+# (the flattened images are base images of their own, so SplitKey resolves their trees to themselves)
+[ "$(sect hi1 list | grep -c stopped)" = 7 ] && sect hi1 list | grep -qE '^omloci ' && sect hi1 list | grep -qE '^omlfixture ' && pass "hi1: instance list (no filter): every instance of every image, the default rows included" || fail "hi1: list: $(sect hi1 list | tr '\n' ' ')"
+[ "$(rc hi1 badsuffix)" != 0 ] && sect hi1 badsuffix | grep -q 'invalid instance name' && pass "hi1: a suffix with '-' is refused (letters and digits only)" || fail "hi1: badsuffix: $(sect hi1 badsuffix | tr '\n' ' ')"
+[ "$(rc hi1 dupname)" != 0 ] && sect hi1 dupname | grep -q 'already exists' && pass "hi1: an existing instance is refused" || fail "hi1: dupname: $(sect hi1 dupname | tr '\n' ' ')"
+[ "$(rc hi1 rm_default)" != 0 ] && sect hi1 rm_default | grep -q 'instance name required' && pass "hi1: instance rm of the default instance points at images rm" || fail "hi1: rm_default: $(sect hi1 rm_default | tr '\n' ' ')"
+[ "$(rc hi1 rm_missing)" != 0 ] && sect hi1 rm_missing | grep -q 'no snapshot tree' && pass "hi1: instance rm of a missing instance refused" || fail "hi1: rm_missing: $(sect hi1 rm_missing | tr '\n' ' ')"
+[ "$(rc hi1 snap_fresh)" != 0 ] && sect hi1 snap_fresh | grep -q 'nothing to snapshot' && pass "hi1: snapshot create on a fresh instance tree refused (no live state yet)" || fail "hi1: snap_fresh: $(sect hi1 snap_fresh | tr '\n' ' ')"
+
+# the instances boot through the loader like any image (omloader.instance= kernel arg)
+guest gi1 omloci "" mi1 1
+eq "$(val gi1 OMLOADER_MARKS)" "mi1," "gi1: instance 1 has its own data volume (fresh: only its marker)"
+eq "$(val gi1 OMLOADER_COUNTER)" "1" "gi1: instance 1 counter 1"
+eq "$(val gi1 OMLOADER_DATA_EXT4)" "1" "gi1: instance 1 ext4 data volume is its own (fresh, counter 1)"
+guest gi2 omloci "" mi2 1
+eq "$(val gi2 OMLOADER_MARKS)" "mi1,mi2," "gi2: the second boot of instance 1 continues its own live state"
+eq "$(val gi2 OMLOADER_COUNTER)" "2" "gi2: counter 2 (same layer)"
+guest gi3 omloci "" mi3
+eq "$(val gi3 OMLOADER_COUNTER)" "5" "gi3: the default instance was untouched by the instance boots (g7 counter 4 -> 5)"
+grep -q mi3 $W/gi3.clean && pass "gi3: the default image's own data volume and markers" || fail "gi3: no mi3 in $(val gi3 OMLOADER_MARKS)"
+
+hook hi2 <<'BODY'
+t snap_create omloader snapshot create omloci I1 --instance 1 $S
+t snap_list omloader snapshot list omloci --instance 1 --tree $S
+t snap_default omloader snapshot list omloci --tree $S
+t tree_json grep '"image"' /mnt/snap/snapshots/omloci-1/tree.json
+t flat omloader snapshot flatten omloci I1 --instance 1 $S
+t flat_dir sh -c 'ls /mnt/images/omloader/images/omloci-1-flat-I1'
+t inst_rm omloader instance rm omloci 1 $I
+t inst_dirs sh -c 'ls -d /mnt/snap/snapshots/omloci* | tr "\n" " "; echo'
+BODY
+eq "$(rc hi2 snap_create)" 0 "hi2: snapshot create I1 --instance 1 (freezes the instance boots)"
+sect hi2 snap_list | grep -q 'I1' && sect hi2 snap_list | grep -q 'base (original image)' && pass "hi2: the instance tree: base + I1 + current" || fail "hi2: snap_list: $(sect hi2 snap_list | tr '\n' ' ')"
+! sect hi2 snap_default | grep -qw I1 && pass "hi2: the default tree does not know I1" || fail "hi2: snap_default: $(sect hi2 snap_default | tr '\n' ' ')"
+sect hi2 tree_json | grep -q omloci-1 && pass "hi2: tree.json image field = the instance key" || fail "hi2: tree_json: $(sect hi2 tree_json)"
+eq "$(rc hi2 flat)" 0 "hi2: flatten of the instance snapshot (default name <key>-flat-<label>)"
+sect hi2 flat_dir | grep -q base.squashfs && sect hi2 flat_dir | grep -q image.yaml && pass "hi2: omloci-1-flat-I1 has base.squashfs + image.yaml" || fail "hi2: flat_dir: $(sect hi2 flat_dir | tr '\n' ' ')"
+sect hi2 inst_rm | grep -q 'removed instance omloci-1' && pass "hi2: instance rm (the in-use marker is per kernel boot: this hook boots fresh)" || fail "hi2: inst_rm: $(sect hi2 inst_rm | tr '\n' ' ')"
+sect hi2 inst_dirs | grep -qw omloci-2 && sect hi2 inst_dirs | grep -qw omloci-dev && ! sect hi2 inst_dirs | grep -qw omloci-1 && pass "hi2: only omloci-1's tree was removed" || fail "hi2: inst_dirs: $(sect hi2 inst_dirs)"
+
+if [ -z "${NO_VM:-}" ]; then
+hook hi3 <<'BODY'
+t create omloader instance create omlfixture 1 $I
+BODY
+eq "$(rc hi3 create)" 0 "hi3: instance create omlfixture 1"
+guest vi1 omlfixture "" vmi1 1
+eq "$(val vi1 OMLOADER_COUNTER)" "1" "vi1: VM instance 1: fresh tree + COW, counter 1"
+hook hi4 <<'BODY'
+t snap_create omloader snapshot create omlfixture S1 --instance 1 $S
+t snap_list omloader snapshot list omlfixture --instance 1 --tree $S
+t snap_default omloader snapshot list omlfixture --tree $S
+t cows sh -c 'ls /mnt/snap/snapshots/omlfixture-1/ | tr "\n" " "'
+BODY
+eq "$(rc hi4 snap_create)" 0 "hi4: VM snapshot create S1 --instance 1"
+sect hi4 snap_list | grep -q 'S1' && sect hi4 snap_list | grep -q 'base (original image)' && pass "hi4: the VM instance tree: base + S1" || fail "hi4: snap_list: $(sect hi4 snap_list | tr '\n' ' ')"
+! sect hi4 snap_default | grep -qw S1 && pass "hi4: the default VM tree does not know S1" || fail "hi4: snap_default: $(sect hi4 snap_default | tr '\n' ' ')"
+sect hi4 cows | grep -q '\.cow' && pass "hi4: the VM instance tree holds its own COW files (dm names oml-<key>-<node>)" || fail "hi4: cows: $(sect hi4 cows)"
+fi
+
+# images rm: the default instance IS the image; --with-data takes the trees and the data volumes
+hook hi5 <<'BODY'
+t refuse omloader images rm omloci $I
+t withdata omloader images rm omloci --with-data $I
+t gone sh -c 'for d in /mnt/snap/snapshots/omloci /mnt/snap/snapshots/omloci-1 /mnt/snap/snapshots/omloci-2 /mnt/snap/snapshots/omloci-dev /mnt/images/omloader/images/omloci; do [ -e "$d" ] && echo "LEFT: $d"; done; [ -e /mnt/images/omloader/images/omloci-1-flat-I1/base.squashfs ] && echo FLAT-KEPT; echo GONE-DONE'
+BODY
+[ "$(rc hi5 refuse)" != 0 ] && sect hi5 refuse | grep -q 'still has snapshot trees / instances' && pass "hi5: images rm refuses while trees/instances exist" || fail "hi5: refuse: $(sect hi5 refuse | tr '\n' ' ')"
+eq "$(rc hi5 withdata)" 0 "hi5: images rm --with-data"
+sect hi5 withdata | grep -q 'removed image omloci' && pass "hi5: removed image omloci" || fail "hi5: withdata: $(sect hi5 withdata | tr '\n' ' ')"
+sect hi5 gone | grep -q GONE-DONE && ! sect hi5 gone | grep -q 'LEFT:' && sect hi5 gone | grep -q FLAT-KEPT && pass "hi5: every omloci tree and the image dir are gone; the flattened instance image stays" || fail "hi5: gone: $(sect hi5 gone | tr '\n' ' ')"
+
 [ $FAIL = 0 ] && echo "E2E-SNAP: ALL PASS" || echo "E2E-SNAP: FAILED"
 exit $FAIL

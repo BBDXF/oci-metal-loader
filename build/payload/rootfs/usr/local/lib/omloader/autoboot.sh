@@ -125,11 +125,12 @@ if [ "$(arg omloader.selftest)" = 1 ]; then
   poweroff_now
 fi
 
-IMG=$(arg omloader.image); SNAP=$(arg omloader.snapshot)
+IMG=$(arg omloader.image); SNAP=$(arg omloader.snapshot); INST=$(arg omloader.instance)
 if [ -n "$IMG" ]; then
-  echo "OMLOADER_LOADER: auto boot image=$IMG snapshot=${SNAP:-default}"
+  echo "OMLOADER_LOADER: auto boot image=$IMG snapshot=${SNAP:-default} instance=${INST:-default}"
   set -- boot --image "$IMG" --images-root "${IMAGES_ROOT:-/mnt/images/omloader/images}" --snap-root /mnt/snap/snapshots
   [ -n "$SNAP" ] && set -- "$@" --snapshot "$SNAP"
+  [ -n "$INST" ] && set -- "$@" --instance "$INST"
   # the boot config file found by decide_ui (<data>/omloader/boot.yaml) is the global config: guest_defaults etc.
   [ -s /run/omloader/uicfg ] && set -- "$@" -c "$(cat /run/omloader/uicfg)"
   # no udev activity while loop/dm/kpartx devices are assembled and torn down (kexec path needs them closed)
