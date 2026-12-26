@@ -14,8 +14,10 @@ import (
 	"omloader/internal/config"
 )
 
-// InitFile is the confirmed first-boot init of an image: <images root>/<image>/init.json. It is shared by every snapshot of the
-// image (they all descend from `base`); reverting to base removes it so the next boot asks again.
+// InitFile is the confirmed first-boot init. Default instance: <images root>/<image>/init.json (shared by every snapshot,
+// they all descend from `base`; reverting to base removes it so the next boot asks again). A numbered/named instance keeps
+// its own copy in its snap dir (<snap root>/<image>-<suffix>/init.json), prefilled from the image's; the image's own copy
+// stays the fallback read and the prefill source for a new instance's wizard.
 const InitFile = "init.json"
 
 // InitMarker in the guest root records which init state was applied (so a later boot of the same layer does not rewrite it).
@@ -208,6 +210,47 @@ func (s InitState) InitHostname(current string, isVM bool) string {
 // InitFromFields is MergeInit without an edit: the prefilled values are accepted as they are.
 func InitFromFields(f []InitField, rtc string) InitState { return MergeInit(f, nil, rtc) }
 
+// value returns the stored state's value of a form field (ok=false for a key the form does not have).
+func (s InitState) value(key string) (string, bool) {
+	switch key {
+	case FTimezone:
+		return s.Timezone, true
+	case FHostname:
+		return s.Hostname, true
+	case FLocale:
+		return s.Locale, true
+	case FKeymap:
+		return s.Keymap, true
+	case FUser:
+		return s.User, true
+	case FPassword:
+		return s.Password, true
+	case FVMDisk:
+		return s.VMDisk, true
+	}
+	return "", false
+}
+
+// OverlayInit copies the confirmed values of a stored init (the base image's default instance) onto the prefill rows of a
+// NEW instance: its wizard starts from what the default instance confirmed instead of the raw config defaults. Empty stored
+// values leave the row alone; a Keep-marked field keeps the SrcImage marking, so an unchanged confirmation round-trips the
+// Keep set. The template-default hostname needs no special case: scaleInitHostname scales it onto the instance key at boot.
+func OverlayInit(rows []InitField, st InitState) []InitField {
+	out := make([]InitField, len(rows))
+	copy(out, rows)
+	for i := range out {
+		v, ok := st.value(out[i].Key)
+		if !ok || v == "" {
+			continue
+		}
+		out[i].Value = v
+		if st.keep(out[i].Key) {
+			out[i].Source = SrcImage
+		}
+	}
+	return out
+}
+
 // LoadInit reads <imageDir>/init.json (nil, nil when the image is not initialised).
 func LoadInit(imageDir string) (*InitState, error) {
 	b, err := os.ReadFile(filepath.Join(imageDir, InitFile))
@@ -224,8 +267,11 @@ func LoadInit(imageDir string) (*InitState, error) {
 	return &st, nil
 }
 
-// SaveInit stores the confirmed init.
+// SaveInit stores the confirmed init (the directory is created when missing: an instance's snap dir may not exist yet).
 func SaveInit(imageDir string, st InitState) error {
+	if err := os.MkdirAll(imageDir, 0o755); err != nil {
+		return err
+	}
 	b, _ := json.MarshalIndent(st, "", "  ")
 	return os.WriteFile(filepath.Join(imageDir, InitFile), append(b, '\n'), 0o600)
 }
@@ -377,21 +423,30 @@ func (e ErrNotInitialised) Error() string {
 }
 
 // ResolveInit decides the init for a boot: skip -> (nil, true); a stored init.json; accept (flag, omloader.init=accept or
-// guest.init: accept-defaults) -> the prefilled values, stored unless dry; else ErrNotInitialised.
-func ResolveInit(c *config.Config, hints ImageHints, image, imageDir string, accept, dry bool) (*InitState, bool, error) {
+// guest.init: accept-defaults) -> the prefilled values, stored unless dry. image is the snapshot KEY (the hostname default
+// resolves to it); imageDir is the image's own directory; initDir is where this boot's confirmed init lives and is stored:
+// <snap root>/<key> for an instance, imageDir for the default instance. An instance without its own init.json starts from
+// the image's (OverlayInit) when the values are accepted without a wizard.
+func ResolveInit(c *config.Config, hints ImageHints, image, imageDir, initDir string, accept, dry bool) (*InitState, bool, error) {
 	mode := c.Guest.InitMode()
 	if mode == "skip" {
 		return nil, true, nil
 	}
-	if st, err := LoadInit(imageDir); err != nil || st != nil {
+	if st, err := LoadInit(initDir); err != nil || st != nil {
 		return st, false, err
 	}
 	if !accept && mode != "accept-defaults" {
 		return nil, false, ErrNotInitialised{image}
 	}
-	st := InitFromFields(InitPrefill(c, hints, image), c.Clock.EffRTC())
+	rows := InitPrefill(c, hints, image)
+	if initDir != imageDir {
+		if st, err := LoadInit(imageDir); err == nil && st != nil {
+			rows = OverlayInit(rows, *st)
+		}
+	}
+	st := InitFromFields(rows, c.Clock.EffRTC())
 	if !dry {
-		if err := SaveInit(imageDir, st); err != nil {
+		if err := SaveInit(initDir, st); err != nil {
 			return &st, false, nil // read-only images root: apply for this boot only
 		}
 	}

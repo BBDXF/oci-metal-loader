@@ -130,6 +130,7 @@ type BootRequest struct {
 	Ephemeral       bool
 	Shell           string // "busybox": boot with the injected busybox console shell for this boot only (omloader boot --shell)
 	Flags           string // auto-boot only: boot.extra_cmdline_flags (poweroff_on_fail=1, experimental=oci)
+	Suffix          string // instance suffix: "" the default instance, "N" numbered, or a name
 }
 
 // ResultKind is how the model ended.

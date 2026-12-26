@@ -169,7 +169,7 @@ func runBoot(args []string, out, errw io.Writer) int {
 		return kvm.RunBoot(kvm.BootArgs{Image: *image, Snapshot: *snap, Ephemeral: *eph, DryRun: *dry, RO: *ro, ConfigPath: *cfg, ImagesRoot: *ir, SnapRoot: *sr, ImageCfg: res.Image}, out, errw)
 	}
 	hints := boot.InitHints(&res.Config, *res.Image)
-	ini, skipInit, err := boot.ResolveInit(&res.Config, hints, *image, dir,
+	ini, skipInit, err := boot.ResolveInit(&res.Config, hints, *image, dir, dir,
 		*acceptDefaults || kernelArg("omloader.init") == "accept", *dry)
 	if err != nil {
 		return fail(err)

@@ -10,18 +10,23 @@ import (
 // bootNow ends the TUI with a boot request; there is no confirmation (the key bar says what Enter does).
 // snapshot is "current", a snapshot label or "base"; ephemeral boots discard their changes.
 func (m *Model) bootNow(image, snapshot string, eph bool) {
-	if m.initGate(image, initNotice, func() { m.bootNow(image, snapshot, eph) }) {
+	m.bootNowSuffix(image, "", snapshot, eph)
+}
+
+// bootNowSuffix is bootNow for one instance of the image: suffix "" the default instance, "N" numbered, or a name.
+func (m *Model) bootNowSuffix(image, suffix, snapshot string, eph bool) {
+	if m.initGate(image, suffix, initNotice, func() { m.bootNowSuffix(image, suffix, snapshot, eph) }) {
 		return
 	}
 	if lb, ok := m.Svc.(LastBooter); ok && m.prefs().RememberLast {
 		lb.RememberBoot(image, snapshot, eph)
 	}
-	m.res, m.done = Result{Kind: ResBoot, Boot: BootRequest{Image: image, Snapshot: snapshot, Ephemeral: eph}}, true
+	m.res, m.done = Result{Kind: ResBoot, Boot: BootRequest{Image: image, Snapshot: snapshot, Ephemeral: eph, Suffix: suffix}}, true
 }
 
 // bootBB boots like bootNow but forces the busybox console shell for this one boot (omloader boot --shell busybox).
 func (m *Model) bootBB(image, snapshot string) {
-	if m.initGate(image, initNotice, func() { m.bootBB(image, snapshot) }) {
+	if m.initGate(image, "", initNotice, func() { m.bootBB(image, snapshot) }) {
 		return
 	}
 	m.bootNow(image, snapshot, false)

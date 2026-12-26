@@ -197,19 +197,19 @@ func TestInitLifecycleAndEligibility(t *testing.T) {
 	if InitReady("confirm", dir) || !InitReady("accept-defaults", dir) || !InitReady("skip", dir) {
 		t.Error("eligibility before init")
 	}
-	if _, _, err := ResolveInit(c, ImageHints{}, "img", dir, false, false); err == nil {
+	if _, _, err := ResolveInit(c, ImageHints{}, "img", dir, dir, false, false); err == nil {
 		t.Fatal("expected refusal")
 	} else if _, ok := err.(ErrNotInitialised); !ok {
 		t.Fatalf("err %v", err)
 	}
-	st, skip, err := ResolveInit(c, ImageHints{}, "img", dir, true, false)
+	st, skip, err := ResolveInit(c, ImageHints{}, "img", dir, dir, true, false)
 	if err != nil || skip || st.Hostname != "img" {
 		t.Fatalf("accept: %+v %v %v", st, skip, err)
 	}
 	if !InitReady("confirm", dir) {
 		t.Error("not ready after accept")
 	}
-	if got, _, err := ResolveInit(c, ImageHints{}, "img", dir, false, false); err != nil || got.Hash() != st.Hash() {
+	if got, _, err := ResolveInit(c, ImageHints{}, "img", dir, dir, false, false); err != nil || got.Hash() != st.Hash() {
 		t.Error("stored state not reused")
 	}
 	ClearInit(dir) // reset to base
@@ -217,8 +217,46 @@ func TestInitLifecycleAndEligibility(t *testing.T) {
 		t.Error("ready after reset")
 	}
 	c.Guest.Init = "skip"
-	if _, skip, _ := ResolveInit(c, ImageHints{}, "img", dir, false, false); !skip {
+	if _, skip, _ := ResolveInit(c, ImageHints{}, "img", dir, dir, false, false); !skip {
 		t.Error("skip")
+	}
+}
+
+// TestResolveInitInstance: an instance boots with its own init.json in its snap dir; without one, the accepted values
+// start from the image's default init.json (OverlayInit) and are stored in the instance's dir — the image's copy stays.
+func TestResolveInitInstance(t *testing.T) {
+	c := testCfg(t)
+	img, inst := t.TempDir(), t.TempDir() // imageDir, instance snap dir
+	if _, _, err := ResolveInit(c, ImageHints{}, "img-1", img, inst, false, false); err == nil {
+		t.Fatal("expected refusal for the un-initialised instance")
+	}
+	// the default instance confirms timezone + a literal hostname
+	def := InitState{Timezone: "Europe/Berlin", Hostname: "mybox", Keymap: "de", RTC: c.Clock.EffRTC()}
+	if err := SaveInit(img, def); err != nil {
+		t.Fatal(err)
+	}
+	st, skip, err := ResolveInit(c, ImageHints{}, "img-1", img, inst, true, false)
+	if err != nil || skip {
+		t.Fatalf("accept: %+v %v %v", st, skip, err)
+	}
+	if st.Timezone != "Europe/Berlin" || st.Hostname != "mybox" || st.Keymap != "de" {
+		t.Errorf("not prefilled from the default init.json: %+v", st)
+	}
+	got, err := LoadInit(inst)
+	if err != nil || got == nil || got.Hash() != st.Hash() {
+		t.Fatalf("instance init.json not stored: %v %+v", err, got)
+	}
+	if got2, _ := LoadInit(img); got2 == nil {
+		t.Error("the image's own init.json was consumed")
+	}
+	// a stored instance init wins over the image's
+	def.Hostname = "other"
+	if err := SaveInit(img, def); err != nil {
+		t.Fatal(err)
+	}
+	got, _, err = ResolveInit(c, ImageHints{}, "img-1", img, inst, false, false)
+	if err != nil || got.Hash() != st.Hash() {
+		t.Fatalf("stored instance state not reused: %v %+v", err, got)
 	}
 }
 

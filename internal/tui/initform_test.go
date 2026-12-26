@@ -8,11 +8,11 @@ type initSvc struct {
 	saved  []string
 }
 
-func (s *initSvc) InitNeeded(string) bool { return s.needed }
-func (s *initSvc) InitPrefill(string) []InitRow {
+func (s *initSvc) InitNeeded(string, string) bool { return s.needed }
+func (s *initSvc) InitPrefill(string, string) []InitRow {
 	return []InitRow{{"timezone", "Asia/Shanghai", "default config"}, {"hostname", "alpine", "image"}}
 }
-func (s *initSvc) InitSave(_ string, v []string) error { s.saved = v; s.needed = false; return nil }
+func (s *initSvc) InitSave(_, _ string, v []string) error { s.saved = v; s.needed = false; return nil }
 
 func TestInitFormBlocksBootAndAutoBoot(t *testing.T) {
 	s := &initSvc{fakeSvc: newFake(), needed: true}

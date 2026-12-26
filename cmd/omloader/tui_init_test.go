@@ -39,7 +39,7 @@ func TestInitFieldsVMRows(t *testing.T) {
 	vm := base + "type: lxd-vm\nformat: raw\nsnapshots:\n  mode: dm-snapshot\n"
 	// lxd-vm: the disk row, prefilled from image.yaml vm_root_size (image-sourced)
 	s := initSvc(t, vm+"vm_root_size: 30G\n")
-	_, f, err := s.initFields("u")
+	_, f, err := s.initFields("u", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,7 +48,7 @@ func TestInitFieldsVMRows(t *testing.T) {
 		t.Errorf("disk row %+v (found %v)", d, ok)
 	}
 	// an unchanged image-sourced disk row is a Keep; an edited one is the state's value
-	_, ed, _ := s.initFields("u")
+	_, ed, _ := s.initFields("u", "")
 	for i := range ed {
 		if ed[i].Key == boot.FVMDisk {
 			ed[i].Value = "keep"
@@ -60,7 +60,7 @@ func TestInitFieldsVMRows(t *testing.T) {
 	}
 	// no vm_root_size: guest_defaults / 20G default, default-sourced
 	s2 := initSvc(t, vm)
-	_, f2, err := s2.initFields("u")
+	_, f2, err := s2.initFields("u", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +70,7 @@ func TestInitFieldsVMRows(t *testing.T) {
 	}
 	// a container has no disk row
 	s3 := initSvc(t, base+"type: lxd-container\nformat: squashfs\nsnapshots:\n  mode: overlayfs\n")
-	_, f3, err := s3.initFields("u")
+	_, f3, err := s3.initFields("u", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +81,7 @@ func TestInitFieldsVMRows(t *testing.T) {
 
 func TestInitSaveVMdisk(t *testing.T) {
 	s := initSvc(t, vmImageYaml)
-	rows := s.InitPrefill("u")
+	rows := s.InitPrefill("u", "")
 	vals := make([]string, len(rows))
 	for i, r := range rows {
 		vals[i] = r.Value
@@ -90,7 +90,7 @@ func TestInitSaveVMdisk(t *testing.T) {
 		t.Fatalf("last row %q", rows[len(rows)-1].Key)
 	}
 	vals[len(vals)-1] = "8G" // the user picked 8G in the wizard
-	if err := s.InitSave("u", vals); err != nil {
+	if err := s.InitSave("u", "", vals); err != nil {
 		t.Fatal(err)
 	}
 	st, err := boot.LoadInit(s.imageDir("u"))
