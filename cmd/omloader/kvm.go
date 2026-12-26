@@ -12,7 +12,7 @@ import (
 
 const kvmUsage = `usage: omloader kvm <command>
 
-  run IMAGE [--snapshot S] [--ephemeral] [--ro] [--dry-run]
+  run IMAGE [--snapshot S] [--instance SFX] [--ephemeral] [--ro] [--dry-run]
                                boot a kvm-vm image (same as 'omloader boot --image IMAGE'); --dry-run prints
                                the resource plan, snapshot stack, QEMU command line and devd.json, changes nothing
   plan IMAGE                   resource plan (vCPUs, topology, memory, governor) for this host
@@ -58,6 +58,7 @@ func kvmBootArgs(name string, args []string, errw io.Writer) (kvm.BootArgs, *fla
 	fs := flag.NewFlagSet("kvm "+name, flag.ContinueOnError)
 	fs.SetOutput(errw)
 	snap := fs.String("snapshot", "", "current | base | <snapshot label>")
+	inst := fs.String("instance", "", "instance suffix (\"\" the default instance, a number, or a custom name): its snapshot tree, base DM and state")
 	eph := fs.Bool("ephemeral", false, "throwaway boot")
 	ro := fs.Bool("ro", false, "with --snapshot base: read-only base")
 	dry := fs.Bool("dry-run", false, "print plan, command line and devd.json; change nothing")
@@ -88,7 +89,7 @@ func kvmBootArgs(name string, args []string, errw io.Writer) (kvm.BootArgs, *fla
 	if res.Image == nil || res.Image.Type != config.TypeKVMVM {
 		return kvm.BootArgs{}, fs, fmt.Errorf("image %s is not a kvm-vm image", pos[0])
 	}
-	return kvm.BootArgs{Image: pos[0], Snapshot: *snap, Ephemeral: *eph, DryRun: *dry, RO: *ro, ConfigPath: *cfg, ImagesRoot: *ir, SnapRoot: *sr, ImageCfg: res.Image}, fs, nil
+	return kvm.BootArgs{Image: pos[0], Instance: *inst, Snapshot: *snap, Ephemeral: *eph, DryRun: *dry, RO: *ro, ConfigPath: *cfg, ImagesRoot: *ir, SnapRoot: *sr, ImageCfg: res.Image}, fs, nil
 }
 
 func runKVMRun(args []string, out, errw io.Writer) int {

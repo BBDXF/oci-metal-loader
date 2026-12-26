@@ -135,15 +135,16 @@ func (e *Env) Prepare(a BootArgs) (*Prepared, error) {
 	}
 
 	// snapshot stack (no kexec: same plan as lxd-vm)
-	bo := boot.Options{Image: a.Image, Snapshot: a.Snapshot, Ephemeral: a.Ephemeral, ImagesRoot: a.ImagesRoot, SnapRoot: a.SnapRoot, DryRun: a.DryRun, RO: a.RO}
+	bo := boot.Options{Image: a.Image, Instance: a.Instance, Snapshot: a.Snapshot, Ephemeral: a.Ephemeral, ImagesRoot: a.ImagesRoot, SnapRoot: a.SnapRoot, DryRun: a.DryRun, RO: a.RO}
 	if p.BP, err = boot.BuildPlan(bo, res, imageDir); err != nil {
 		return nil, err
 	}
+	key := snapmgr.Key(a.Image, a.Instance) // snap side: tree, DM names, state dir and stamps follow the instance
 	if n := len(p.BP.Layers); n > 0 {
 		p.Device = "/dev/mapper/" + p.BP.Layers[n-1].DMName
-		p.NVRAM = NVRAMPath(snapmgr.StateDirOf(a.SnapRoot, a.Image, p.BP.Target))
+		p.NVRAM = NVRAMPath(snapmgr.StateDirOf(a.SnapRoot, key, p.BP.Target))
 	} else { // base read-only
-		p.Device = "/dev/mapper/oml-" + a.Image + "-base"
+		p.Device = "/dev/mapper/oml-" + key + "-base"
 		p.NVRAM = filepath.Join(p.Run, "state-ro", NVRAMFile)
 	}
 	if img.Shares.Folder.Enabled {
@@ -321,6 +322,7 @@ func (e *Env) launch(p *Prepared) int {
 		writeResult(p.Run, 1)
 		return 1
 	}
+	key := snapmgr.Key(p.A.Image, p.A.Instance) // snap side: verify stamp, NVRAM seed, base DM
 
 	if err := os.MkdirAll(p.Run, 0o755); err != nil {
 		return fail("%v", err)
@@ -337,7 +339,7 @@ func (e *Env) launch(p *Prepared) int {
 	push("unlock", func() { lock.Close() })
 
 	// verification stamp (no re-hash of a huge base on every boot)
-	if note, err := VerifyBase(filepath.Join(a.SnapRoot, a.Image, BaseVerifiedRel), p.BP.BaseFile, p.Res.Image.SHA256, p.Res.Config.Verify.BaseChecksum, nil); err != nil {
+	if note, err := VerifyBase(filepath.Join(a.SnapRoot, key, BaseVerifiedRel), p.BP.BaseFile, p.Res.Image.SHA256, p.Res.Config.Verify.BaseChecksum, nil); err != nil {
 		return fail("%v", err)
 	} else if note != "" {
 		fmt.Fprintln(e.Out, "omloader: "+note)
@@ -376,7 +378,7 @@ func (e *Env) launch(p *Prepared) int {
 			fb[1] = e.path(fb[1]) // (identity unless the probe root is relocated for tests)
 		}
 		if p.BP.Target != "" {
-			if _, _, err := snapmgr.SeedState(p.BP.Tree, a.SnapRoot, a.Image, p.BP.Target, fb...); err != nil {
+			if _, _, err := snapmgr.SeedState(p.BP.Tree, a.SnapRoot, key, p.BP.Target, fb...); err != nil {
 				return fail("NVRAM state of %s: %v", p.BP.Target, err)
 			}
 		} else { // read-only base: throwaway VARS copy under /run
@@ -414,11 +416,11 @@ func (e *Env) launch(p *Prepared) int {
 	baseDev, undoSq := p.BP.BaseFile, func() {}
 	if p.BP.BaseSquash {
 		var serr error
-		if baseDev, undoSq, serr = boot.MountSquashBase(e.R, p.BP.BaseFile, "/run/omloader/base-"+a.Image, false); serr != nil {
+		if baseDev, undoSq, serr = boot.MountSquashBase(e.R, p.BP.BaseFile, "/run/omloader/base-"+key, false); serr != nil {
 			return fail("%v", serr)
 		}
 	}
-	stack, err := boot.AssembleStack(e.R, baseDev, "oml-"+a.Image+"-base", p.BP.Sectors, layers, boot.StackOptions{DirectIO: true})
+	stack, err := boot.AssembleStack(e.R, baseDev, "oml-"+key+"-base", p.BP.Sectors, layers, boot.StackOptions{DirectIO: true})
 	if err != nil {
 		undoSq()
 		return fail("dm stack: %v", err)

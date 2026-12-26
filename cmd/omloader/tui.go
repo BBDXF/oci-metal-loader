@@ -157,7 +157,7 @@ func tuiBoot(s *realSvc, req tui.BootRequest, out, errw io.Writer) int {
 		exec.Run("udevadm", "control", q)
 	}
 	udev("--stop-exec-queue")
-	args := s.bootArgs(req.Image, req.Snapshot, req.Ephemeral)
+	args := s.bootArgs(req.Image, req.Snapshot, req.Ephemeral, req.Suffix)
 	if req.Shell != "" {
 		args = append(args, "--shell", req.Shell)
 	}
@@ -185,10 +185,13 @@ type realSvc struct {
 
 func (s *realSvc) cfg() (*config.Config, error) { return loadCfg(s.cfgPath) }
 
-func (s *realSvc) bootArgs(image, snap string, eph bool) []string {
+func (s *realSvc) bootArgs(image, snap string, eph bool, suffix string) []string {
 	a := []string{"--image", image}
 	if snap != "" {
 		a = append(a, "--snapshot", snap)
+	}
+	if suffix != "" {
+		a = append(a, "--instance", suffix)
 	}
 	a = append(a, "--images-root", s.imagesRoot, "--snap-root", s.snapRoot)
 	if s.cfgPath != "" {
@@ -204,12 +207,12 @@ func (s *realSvc) bootArgs(image, snap string, eph bool) []string {
 }
 
 func (s *realSvc) BootArgs(image, snap string, eph bool) []string {
-	return append([]string{"omloader", "boot"}, s.bootArgs(image, snap, eph)...)
+	return append([]string{"omloader", "boot"}, s.bootArgs(image, snap, eph, "")...)
 }
 
 func (s *realSvc) BootPreview(ctx context.Context, image, snap string, eph bool, w io.Writer) error {
 	setOpCtx(ctx)
-	if rc := runBoot(append(s.bootArgs(image, snap, eph), "--dry-run"), w, w); rc != 0 {
+	if rc := runBoot(append(s.bootArgs(image, snap, eph, ""), "--dry-run"), w, w); rc != 0 {
 		return fmt.Errorf("dry-run failed (rc=%d)", rc)
 	}
 	return nil
@@ -217,7 +220,13 @@ func (s *realSvc) BootPreview(ctx context.Context, image, snap string, eph bool,
 
 func (s *realSvc) imageDir(name string) string { return filepath.Join(s.imagesRoot, name) }
 
-// open loads the snapshot store of an image like `omloader snapshot` does.
+// isImage reports whether name is an existing base image (image.yaml present) — SplitKey's resolver.
+func (s *realSvc) isImage(name string) bool {
+	return fileExists(filepath.Join(s.imagesRoot, name, "image.yaml"))
+}
+
+// open loads the snapshot store of an image (or instance KEY) like `omloader snapshot` does: the snap side follows the
+// key, the base side (image.yaml, base file) the base image the key splits back to.
 func (s *realSvc) open(image string, create bool) (*snapmgr.Store, *config.Resolved, error) {
 	g, err := config.Load(s.cfgPath, "")
 	if err != nil {
@@ -228,12 +237,17 @@ func (s *realSvc) open(image string, create bool) (*snapmgr.Store, *config.Resol
 		return nil, nil, err
 	}
 	st.Ret, st.MaxDepth = g.Config.Snapshot.Retention, g.Config.Snapshot.MaxChainDepth
+	base, _, ok := snapmgr.SplitKey(image, s.isImage)
+	if !ok { // an orphan tree of a removed image: no base side to load
+		base = image
+	}
+	imageDir := s.imageDir(base)
 	var res *config.Resolved
-	if _, serr := os.Stat(filepath.Join(s.imageDir(image), "image.yaml")); serr == nil {
-		if res, err = config.Load(s.cfgPath, filepath.Join(s.imageDir(image), "image.yaml")); err != nil {
+	if _, serr := os.Stat(filepath.Join(imageDir, "image.yaml")); serr == nil {
+		if res, err = config.Load(s.cfgPath, filepath.Join(imageDir, "image.yaml")); err != nil {
 			return nil, nil, err
 		}
-		if err := st.WithImage(res, s.imageDir(image)); err != nil {
+		if err := st.WithImage(res, imageDir); err != nil {
 			return nil, nil, err
 		}
 	}
@@ -341,7 +355,13 @@ func (s *realSvc) Revert(image, target, keep string) error {
 		return err
 	}
 	if target == "base" {
-		boot.ClearInit(s.imageDir(image)) // reset to base: the first-boot init is asked again
+		// reset to base: the first-boot init is asked again — the image's own init.json for the default instance, the
+		// instance's own copy otherwise (the image's stays the prefill source for new instances)
+		initDir := s.imageDir(image)
+		if base, sfx, ok := snapmgr.SplitKey(image, s.isImage); ok && sfx != "" {
+			initDir = s.initDir(base, sfx)
+		}
+		boot.ClearInit(initDir)
 	}
 	return nil
 }

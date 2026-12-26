@@ -211,6 +211,7 @@ type Plan struct {
 // BootArgs carries the `omloader boot` flags relevant to kvm-vm (RunBoot input).
 type BootArgs struct {
 	Image, Snapshot       string
+	Instance              string // instance suffix ("" the default instance, "N" numbered, or a name): its snapshot tree, base DM and state
 	Ephemeral, DryRun, RO bool
 	ConfigPath            string // -c
 	ImagesRoot, SnapRoot  string

@@ -96,7 +96,7 @@ func (s *Store) Verify(o VerifyOptions) []Problem {
 	if s.Mode == ModeNone {
 		return ps
 	}
-	known := map[string]bool{"tree.json": true, "tree.json.tmp": true, "in-use.json": true}
+	known := map[string]bool{"tree.json": true, "tree.json.tmp": true, "in-use.json": true, "init.json": true} // init.json: a numbered/named instance keeps its confirmed first-boot init here
 	for _, n := range t.Names() {
 		switch s.Mode {
 		case ModeDM:

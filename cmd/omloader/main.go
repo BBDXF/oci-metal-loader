@@ -15,6 +15,7 @@ import (
 	"omloader/internal/config"
 	"omloader/internal/imgimport"
 	"omloader/internal/kvm"
+	"omloader/internal/snapmgr"
 )
 
 const usage = `usage:
@@ -22,7 +23,7 @@ const usage = `usage:
   omloader config validate [-c omloader.yaml] [-i image.yaml]
   omloader config show --resolved [-c omloader.yaml] [-i image.yaml]
   omloader config get [-c omloader.yaml] KEY   (print one resolved value, e.g. boot.default_image; for scripts)
-  omloader boot --image NAME [--accept-defaults] [--snapshot current|base|LABEL] [--ephemeral] [-c global.yaml]
+  omloader boot --image NAME [--accept-defaults] [--snapshot current|base|LABEL] [--ephemeral] [--instance SFX] [-c global.yaml]
             [--images-root DIR] [--snap-root DIR] [--dry-run] [--no-kexec] [--exec-cmd-log FILE]
             [--force] [--ro] [--no-inject] [--data-root DIR] [--shell auto|image|busybox]
   omloader tui [-c omloader.yaml] [--images-root DIR] [--snap-root DIR] [--data-root DIR] [--ascii]   (interactive terminal UI; docs/tui.md)
@@ -122,6 +123,7 @@ func runBoot(args []string, out, errw io.Writer) int {
 	fs.SetOutput(errw)
 	image := fs.String("image", "", "image name")
 	snap := fs.String("snapshot", "", "current (default: continue the live state) | base | <snapshot label> (the latter two boot an ephemeral child)")
+	inst := fs.String("instance", "", `instance suffix ("" the default instance, a number, or a custom name): its snapshot tree, mount points and hostname become <image>-<suffix>`)
 	eph := fs.Bool("ephemeral", false, "throwaway boot: nothing is kept (also valid with current)")
 	cfg := fs.String("c", "", "global omloader.yaml")
 	ir := fs.String("images-root", "", "images root (default storage.images.path)")
@@ -147,6 +149,10 @@ func runBoot(args []string, out, errw io.Writer) int {
 	if *image == "" || strings.ContainsAny(*image, "/\\") || *image == ".." {
 		return fail(fmt.Errorf("--image NAME required (no path separators)"))
 	}
+	suffix := *inst
+	if err := snapmgr.CheckSuffix(suffix); err != nil {
+		return fail(err)
+	}
 	if *expOCI {
 		os.Setenv("OML_EXPERIMENTAL", "oci")
 	}
@@ -166,15 +172,20 @@ func runBoot(args []string, out, errw io.Writer) int {
 		return fail(err)
 	}
 	if res.Image.Type == "kvm-vm" {
-		return kvm.RunBoot(kvm.BootArgs{Image: *image, Snapshot: *snap, Ephemeral: *eph, DryRun: *dry, RO: *ro, ConfigPath: *cfg, ImagesRoot: *ir, SnapRoot: *sr, ImageCfg: res.Image}, out, errw)
+		return kvm.RunBoot(kvm.BootArgs{Image: *image, Instance: suffix, Snapshot: *snap, Ephemeral: *eph, DryRun: *dry, RO: *ro, ConfigPath: *cfg, ImagesRoot: *ir, SnapRoot: *sr, ImageCfg: res.Image}, out, errw)
 	}
 	hints := boot.InitHints(&res.Config, *res.Image)
-	ini, skipInit, err := boot.ResolveInit(&res.Config, hints, *image, dir, dir,
+	key := snapmgr.Key(*image, suffix)
+	initDir := dir // the default instance: the image's own init.json
+	if suffix != "" {
+		initDir = filepath.Join(*sr, key) // an instance: its own copy in its snap dir
+	}
+	ini, skipInit, err := boot.ResolveInit(&res.Config, hints, key, dir, initDir,
 		*acceptDefaults || kernelArg("omloader.init") == "accept", *dry)
 	if err != nil {
 		return fail(err)
 	}
-	o := boot.Options{Init: ini, SkipInit: skipInit, Hints: hints, Image: *image, Snapshot: *snap, ImagesRoot: *ir, SnapRoot: *sr,
+	o := boot.Options{Init: ini, SkipInit: skipInit, Hints: hints, Image: *image, Instance: suffix, Snapshot: *snap, ImagesRoot: *ir, SnapRoot: *sr,
 		Shell: *shell, DryRun: *dry, NoKexec: *nok, Ephemeral: *eph, RO: *ro, NoInject: *noInj, DataRoot: *dataRoot, Global: *cfg, Out: out, Warn: errw}
 	plan, err := boot.BuildPlan(o, res, dir)
 	if err != nil {
@@ -247,6 +258,23 @@ func runImport(args []string, out, errw io.Writer) int {
 	if len(pos) != 2 {
 		fmt.Fprint(errw, usage)
 		return 1
+	}
+	// an image name that reads as an instance key "<image>-<suffix>" of an existing image makes that key ambiguous
+	// (SplitKey's exact match would hide the instance): refuse, the two share one key space.
+	if *name != "" {
+		root := *dst
+		if root == "" {
+			if g, err := config.Load(*cfg, ""); err == nil {
+				root = resolveImagesRoot(&g.Config, "")
+			}
+		}
+		cl := cleaner{imagesRoot: root}
+		if err := snapmgr.CheckImageName(*name, func(key string) (string, string, bool) {
+			return instanceOf(key, cl.imageSet())
+		}); err != nil {
+			fmt.Fprintln(errw, "error:", err)
+			return 1
+		}
 	}
 	ociOff := false
 	if !*expOCI {
