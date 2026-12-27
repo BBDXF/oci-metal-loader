@@ -2,33 +2,35 @@ package tui
 
 // KVMStrings are the UI strings of the KVM and VM-ports screens (kept apart from strings.go; part of Strings).
 type KVMStrings struct {
-	Title, PortsTitle                                     string
-	HintKVM, HintPorts, HintLearn                         string
-	NoKVMImage, NoSvc                                     string
-	AddonHdr, AddonAttached, AddonDetached, AddonMissing  string
-	AttachAsk, DetachAsk, AttachTitle, DetachTitle        string
-	DoctorHdr, DoctorOK, DoctorWarn, DoctorFail           string
-	PlanHdr, DisplayHdr                                   string
-	DispLocal, DispVFIO                                   string
-	MarkVM, ImgLine                                       string
-	PortsOnlyRunning, PortsNone                           string
-	PortsHdr, PortsCols                                   string
-	LearnTitle, LearnWait, LearnFound, LearnNameField     string
-	LearnNameTitle, LearnSaved, LearnNoMachine, LearnFail string
-	LearnTableOnly                                        string
-	OptoutAsk, OptoutTableNote, RemoveAsk, Removed        string
-	StateEmpty, StateConn, StateExcl, StateOpt, StateOver string
-	NoteStopped, NoteFailed                               string
-	MenuKVM, HintImages                                   string
-	HelpTitle                                             string
-	HelpLines                                             []string
+	Title, PortsTitle                                      string
+	HintKVM, HintPorts, HintLearn                          string
+	NoKVMImage, NoSvc                                      string
+	AddonHdr, AddonAttached, AddonDetached, AddonMissing   string
+	AttachAsk, DetachAsk, AttachTitle, DetachTitle         string
+	DoctorHdr, DoctorOK, DoctorWarn, DoctorFail            string
+	PlanHdr, DisplayHdr                                    string
+	DispLocal, DispVFIO, DispSPICE, DispSPICEOff           string
+	SPICETitle, SPICEHint, SPICEAsk, SPICESaved            string
+	SPICEBindAsk, SPICEPortAsk, SPICEPassAsk, SPICEWarnAll string
+	MarkVM, ImgLine                                        string
+	PortsOnlyRunning, PortsNone                            string
+	PortsHdr, PortsCols                                    string
+	LearnTitle, LearnWait, LearnFound, LearnNameField      string
+	LearnNameTitle, LearnSaved, LearnNoMachine, LearnFail  string
+	LearnTableOnly                                         string
+	OptoutAsk, OptoutTableNote, RemoveAsk, Removed         string
+	StateEmpty, StateConn, StateExcl, StateOpt, StateOver  string
+	NoteStopped, NoteFailed                                string
+	MenuKVM, HintImages                                    string
+	HelpTitle                                              string
+	HelpLines                                              []string
 }
 
 func englishKVM() KVMStrings {
 	return KVMStrings{
 		MenuKVM: "KVM screen (add-on, doctor, plan, ports)...", HintImages: "Enter:boot  o:snapshots  Space/m:menu  K:KVM  r:refresh  ?:help",
 		Title: "KVM", PortsTitle: "VM ports",
-		HintKVM:    "a:add-on attach/detach  p:VM ports  n:next image  r:refresh  Esc:back  ?:help",
+		HintKVM:    "a:add-on attach/detach  s:SPICE server  p:VM ports  n:next image  r:refresh  Esc:back  ?:help",
 		HintPorts:  "a:assign  o:opt-out  x:remove  r:refresh  Esc:back  ?:help",
 		HintLearn:  "Plug a device into the port to assign  Esc:cancel",
 		NoKVMImage: "No kvm-vm image found. Import one with `omloader import kvm-vm`.",
@@ -39,7 +41,17 @@ func englishKVM() KVMStrings {
 		DoctorHdr: "Doctor (kvm doctor)", DoctorOK: "ok", DoctorWarn: "WARN", DoctorFail: "FAIL",
 		PlanHdr: "Resource plan", DisplayHdr: "Display",
 		DispLocal: "local   (cage + QEMU SDL on the host console)", DispVFIO: "vfio    unavailable (GPU passthrough is not implemented)",
-		MarkVM: "[VM]", ImgLine: "kvm-vm: profile=%s firmware=%s size=%s   K: KVM screen",
+		DispSPICE:    "SPICE:  on (cage+SDL + remote virt-viewer)",
+		DispSPICEOff: "SPICE:  disabled (s: configure)",
+		SPICETitle:   "SPICE server",
+		SPICEHint:    "SPICE overlays the local cage+SDL display; with no /dev/dri it is the only backend. bind all has no TLS (trusted LAN or SSH tunnel only).",
+		SPICEAsk:     "SPICE server (extra remote viewer alongside local display)?",
+		SPICESaved:   "Saved SPICE settings to boot.yaml; they apply on the next VM start.",
+		SPICEBindAsk: "Bind (loopback = 127.0.0.1, all = 0.0.0.0, no TLS)",
+		SPICEPortAsk: "TCP port (1024..65535, default 5930)",
+		SPICEPassAsk: "Password (empty = random password written to <run>/spice.pw)",
+		SPICEWarnAll: "bind all has no TLS (password auth only): use a trusted LAN or an SSH tunnel, never expose it to the internet.",
+		MarkVM:       "[VM]", ImgLine: "kvm-vm: profile=%s firmware=%s size=%s   K: KVM screen",
 		PortsOnlyRunning: "USB forwarding is active only while a VM runs. Nothing is forwarded from this screen.",
 		PortsNone:        "No USB ports found.",
 		PortsHdr:         "Policy (this machine): %s   machine id: %s",
@@ -57,7 +69,7 @@ func englishKVM() KVMStrings {
 		HelpTitle: "KVM / VM ports",
 		HelpLines: []string{
 			"K (Images)   KVM screen: add-on status, doctor, resource plan of the selected kvm-vm, display mode",
-			"  a attach / detach the add-on     p VM ports     n next kvm-vm image     r refresh     Esc back",
+			"  a attach / detach the add-on     s SPICE server (enable/bind/port/password)     p VM ports     n next kvm-vm image     r refresh     Esc back",
 			"VM ports      physical USB connectors (HS+SS pair) from `omloader devd ports`; read-only view of what a VM would",
 			"  forward under policy all / table. USB forwarding exists only while a kvm-vm runs; the TUI never starts it.",
 			"  a assign: plug a device, name it, saved to boot.yaml kvm.ports.tables.<machine-id>   o opt-out   x remove",

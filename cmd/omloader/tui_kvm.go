@@ -395,6 +395,115 @@ func writePortConfig(path, mid, key string, value any) error {
 	return nil
 }
 
+// SPICEView implements tui.KVMService: the effective host SPICE settings from boot.yaml (or defaults).
+func (s *realSvc) SPICEView() tui.SPICEView {
+	v := tui.SPICEView{Enabled: false, Bind: "loopback", Port: 5930, HasFile: s.cfgPath != ""}
+	if s.cfgPath == "" {
+		return v
+	}
+	c, err := s.cfg()
+	if err != nil {
+		return v
+	}
+	sp := c.KVM.Display.SPICE
+	if sp.Enabled != nil {
+		v.Enabled = *sp.Enabled
+	}
+	if sp.Bind != "" {
+		v.Bind = sp.Bind
+	}
+	if sp.Port != 0 {
+		v.Port = sp.Port
+	}
+	v.Password = sp.Password
+	return v
+}
+
+// SaveSPICE writes kvm.display.spice into the global config file, preserving comments and validating the result.
+func (s *realSvc) SaveSPICE(v tui.SPICEView) error {
+	if s.cfgPath == "" {
+		return fmt.Errorf("no config file: cannot save SPICE settings")
+	}
+	return writeSPICEConfig(s.cfgPath, v)
+}
+
+func writeSPICEConfig(path string, v tui.SPICEView) error {
+	if v.Bind != "loopback" && v.Bind != "all" {
+		return fmt.Errorf("spice bind must be loopback or all")
+	}
+	if v.Port != 0 && (v.Port < 1024 || v.Port > 65535) {
+		return fmt.Errorf("spice port must be 1024..65535")
+	}
+	if strings.ContainsAny(v.Password, " \t\n\r") {
+		return fmt.Errorf("spice password must not contain whitespace")
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	var doc yaml.Node
+	if len(raw) > 0 {
+		if err := yaml.Unmarshal(raw, &doc); err != nil {
+			return fmt.Errorf("%s: %w", path, err)
+		}
+	}
+	if doc.Kind == 0 {
+		doc = yaml.Node{Kind: yaml.DocumentNode, Content: []*yaml.Node{{Kind: yaml.MappingNode}}}
+	}
+	root := doc.Content[0]
+	if root.Kind != yaml.MappingNode {
+		return fmt.Errorf("%s: top level must be a mapping", path)
+	}
+	spice := mapGet(mapGet(mapGet(root, "kvm", true), "display", true), "spice", true)
+	if spice.Kind != yaml.MappingNode {
+		return fmt.Errorf("%s: kvm.display.spice is not a mapping", path)
+	}
+	fields := []struct {
+		key string
+		val any
+	}{
+		{"enabled", v.Enabled},
+		{"bind", v.Bind},
+		{"port", v.Port},
+		{"password", v.Password},
+	}
+	for _, f := range fields {
+		var n yaml.Node
+		if err := n.Encode(f.val); err != nil {
+			return err
+		}
+		if old := mapGet(spice, f.key, false); old != nil {
+			*old = n
+		} else {
+			spice.Content = append(spice.Content, &yaml.Node{Kind: yaml.ScalarNode, Value: f.key}, &n)
+		}
+	}
+	var b strings.Builder
+	enc := yaml.NewEncoder(&b)
+	enc.SetIndent(2)
+	if err := enc.Encode(&doc); err != nil {
+		return err
+	}
+	enc.Close()
+	mode := os.FileMode(0o644)
+	if st, err := os.Stat(path); err == nil {
+		mode = st.Mode().Perm()
+	}
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, []byte(b.String()), mode); err != nil {
+		return err
+	}
+	if _, err := config.Load(tmp, ""); err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	return nil
+}
+
 // kvmExitNote is the one-line result shown on the first TUI frame after a kvm-vm returned. It prefers the launcher's
 // durable result file (ResultPath contract; the run dir may be cleaned before qemu.log is read) and falls back to
 // rc from RunBoot + the tail of qemu.log when that file is missing.

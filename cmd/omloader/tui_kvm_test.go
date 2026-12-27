@@ -11,6 +11,7 @@ import (
 
 	"omloader/internal/config"
 	"omloader/internal/kvm"
+	"omloader/internal/tui"
 )
 
 func TestParseDoctorAndAddon(t *testing.T) {
@@ -120,6 +121,49 @@ func TestWritePortTableKeepsFileAndIsAtomic(t *testing.T) {
 	r, err = config.Load(ex, "")
 	if err != nil || len(r.Config.KVM.Ports.Excludes["M1"]) != 2 || r.Config.KVM.Ports.Excludes["M1"][0] != "1-6" {
 		t.Fatalf("%v %+v", err, r.Config.KVM.Ports.Excludes)
+	}
+}
+
+func TestSPICEViewAndWriteKeepsFileAndIsAtomic(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "boot.yaml")
+	os.WriteFile(p, []byte("# my config\nboot:\n  timeout: 7  # keep\nkvm:\n  display:\n    spice:\n      enabled: false        # comment\n"), 0o600)
+	s := &realSvc{cfgPath: p}
+	v := s.SPICEView()
+	if v.Enabled || v.Bind != "loopback" || v.Port != 5930 || !v.HasFile {
+		t.Fatalf("defaults: %+v", v)
+	}
+	v2 := tui.SPICEView{Enabled: true, Bind: "all", Port: 5940, Password: "s3cr3t"}
+	if err := s.SaveSPICE(v2); err != nil {
+		t.Fatal(err)
+	}
+	got := s.SPICEView()
+	if !got.Enabled || got.Bind != "all" || got.Port != 5940 || got.Password != "s3cr3t" {
+		t.Fatalf("roundtrip: %+v", got)
+	}
+	b, _ := os.ReadFile(p)
+	for _, w := range []string{"# my config", "timeout: 7", "# keep", "s3cr3t"} {
+		if !strings.Contains(string(b), w) {
+			t.Fatalf("lost %q:\n%s", w, b)
+		}
+	}
+	if st, _ := os.Stat(p); st.Mode().Perm() != 0o600 {
+		t.Fatalf("mode %v", st.Mode())
+	}
+	if _, err := os.Stat(p + ".tmp"); err == nil {
+		t.Fatal("tmp left behind")
+	}
+	// invalid values are refused before replacing the file
+	for _, bad := range []tui.SPICEView{
+		{Enabled: true, Bind: "lan", Port: 5930, HasFile: true},
+		{Enabled: true, Bind: "loopback", Port: 80, HasFile: true},
+		{Enabled: true, Bind: "loopback", Port: 5930, Password: "a b", HasFile: true},
+	} {
+		if err := s.SaveSPICE(bad); err == nil {
+			t.Fatalf("accepted invalid: %+v", bad)
+		}
+	}
+	if got := s.SPICEView(); got.Bind != "all" || got.Port != 5940 {
+		t.Fatalf("file changed on invalid input: %+v", got)
 	}
 }
 

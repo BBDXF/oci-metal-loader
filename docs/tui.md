@@ -221,9 +221,10 @@ Images of type `kvm-vm` are marked `[VM]` in the Images list (the line under the
 | `K` | Images / snapshot tree | KVM screen for the selected kvm-vm (also in the Space/`m` menu) |
 | `a` / Enter | KVM | attach / detach the `kvm.sqfs` add-on (asks first; streamed operation) |
 | `n`, `r` | KVM | next kvm-vm image (plan preview), refresh |
+| `s` | KVM | SPICE server (enable / configure `bind`, `port`, `password`, or disable; saved to `boot.yaml` `kvm.display.spice`) |
 | `p` | KVM | VM ports screen |
 | `a` | VM ports | assign wizard: plug a device into the port (`omloader devd learn`), name it, saved to `boot.yaml` `kvm.ports.tables.<machine-id>` |
 | `o`, `x` | VM ports | toggle opt-out of the selected port (creates a table entry), remove the entry |
 | Esc | both | back |
 
-The KVM screen shows the add-on state, the `omloader kvm doctor` lines (ok/WARN/FAIL), the `omloader kvm plan IMAGE` preview (vCPUs, memory, governor, notes) and the display mode (`local`; `vfio` is listed as unavailable). The VM ports screen lists the physical connectors (HS+SS pairs; `?` = pairing guessed) with device, state and whether the port would be forwarded under policy `all` / `table` (boot stick, hubs and the store disk are excluded). **USB forwarding is active only while a VM runs**: the TUI never starts `devd`; it only calls the read-only `devd ports|plan|learn` and edits the port table in `boot.yaml` (needs `-c` and a DMI machine id).
+The KVM screen shows the add-on state, the `omloader kvm doctor` lines (ok/WARN/FAIL), the `omloader kvm plan IMAGE` preview (vCPUs, memory, governor, notes) and the display mode (`local`; `vfio` is listed as unavailable), plus the effective SPICE server state (`on`/`off`, with `bind` and `port` when on). `s` edits the host defaults in `boot.yaml` (needs `-c`); `bind: all` warns that there is no TLS. Per-VM overrides in `image.yaml` are not edited by the TUI. The VM ports screen lists the physical connectors (HS+SS pairs; `?` = pairing guessed) with device, state and whether the port would be forwarded under policy `all` / `table` (boot stick, hubs and the store disk are excluded). **USB forwarding is active only while a VM runs**: the TUI never starts `devd`; it only calls the read-only `devd ports|plan|learn` and edits the port table in `boot.yaml` (needs `-c` and a DMI machine id).

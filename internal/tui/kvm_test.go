@@ -12,14 +12,17 @@ import (
 // kvmFake adds a kvm-vm image and a fake KVMService to the generic fake; nothing is executed.
 type kvmFake struct {
 	*fakeSvc
-	st      KVMStatus
-	plan    KVMPlanView
-	ports   PortsView
-	portErr error
-	found   chan PortFound
-	saved   [][]PortEntry
-	savedEx [][]string
-	addon   []bool
+	st       KVMStatus
+	plan     KVMPlanView
+	ports    PortsView
+	portErr  error
+	found    chan PortFound
+	saved    [][]PortEntry
+	savedEx  [][]string
+	addon    []bool
+	spice    SPICEView
+	spiceSv  []SPICEView
+	spiceErr error
 }
 
 func (f *kvmFake) Images() ([]ImageInfo, error) {
@@ -46,6 +49,12 @@ func (f *kvmFake) SavePorts(mid, policy string, e []PortEntry, excludes []string
 	f.ports.Excludes = excludes
 	return nil
 }
+func (f *kvmFake) SPICEView() SPICEView { return f.spice }
+func (f *kvmFake) SaveSPICE(v SPICEView) error {
+	f.spiceSv = append(f.spiceSv, v)
+	f.spice = v
+	return f.spiceErr
+}
 
 func newKVM(t *testing.T) (*Model, *kvmFake) {
 	f := &kvmFake{fakeSvc: newFake()}
@@ -55,6 +64,7 @@ func newKVM(t *testing.T) (*Model, *kvmFake) {
 		Doctor: []DoctorLine{{"ok", "kvm", "/dev/kvm present"}, {"warn", "ovmf", "OVMF_VARS template missing"}},
 	}
 	f.plan = KVMPlanView{Lines: []string{"vCPUs:    6 (sockets=1 cores=3 threads=2)", "memory:   8192 MiB", "governor: unchanged", "note:     1 thread reserved for host"}, Display: "local"}
+	f.spice = SPICEView{Bind: "loopback", Port: 5930, HasFile: true}
 	f.ports = PortsView{MachineID: "MID-1", Policy: "all", Rows: []PortRow{
 		{ID: "1-1", Paths: []string{"1-1", "2-1"}, Pair: "peer", Device: "USB Stick", State: "excluded", Reason: "boot"},
 		{ID: "1-2", Paths: []string{"1-2", "2-2"}, Pair: "peer", State: "empty", AllFwd: true},
@@ -269,6 +279,62 @@ func TestPortsErrorAndNotice(t *testing.T) {
 	m2, _ := newKVM(t)
 	m2.Notice("kvm-vm win11 stopped.", false)
 	mustHave(t, m2, "kvm-vm win11 stopped.")
+}
+
+func TestKVMScreenSPICEToggleAndForm(t *testing.T) {
+	m, f := newKVM(t)
+	m.Update(R('G'))
+	m.Update(R('K'))
+	mustHave(t, m, "SPICE:  disabled")
+
+	// Disabled -> menu pick Enable -> confirm -> form: bind all, port 5940, password secret
+	m.Update(R('s'))
+	m.Update(R('1'))
+	m.Update(R('y'))
+	mustHave(t, m, "Bind (loopback")
+	for range 8 { // "loopback" -> "all"
+		m.Update(N("bs"))
+	}
+	m.Update(R('a'))
+	m.Update(R('l'))
+	m.Update(R('l'))
+	m.Update(N("enter"))
+	for range 4 { // "5930" -> "5940"
+		m.Update(N("bs"))
+	}
+	m.Update(R('5'))
+	m.Update(R('9'))
+	m.Update(R('4'))
+	m.Update(R('0'))
+	m.Update(N("enter"))
+	m.Update(R('s'))
+	m.Update(R('e'))
+	m.Update(R('c'))
+	m.Update(R('r'))
+	m.Update(R('e'))
+	m.Update(R('t'))
+	m.Update(N("enter"))
+	if m.dlg == nil || m.dlg.Kind != dkMsg {
+		t.Fatalf("expected warning dialog, got: %+v", m.dlg)
+	}
+	m.Update(N("enter"))
+	if len(f.spiceSv) != 1 || f.spiceSv[0].Enabled != true || f.spiceSv[0].Bind != "all" || f.spiceSv[0].Port != 5940 || f.spiceSv[0].Password != "secret" {
+		t.Fatalf("saved spice: %+v", f.spiceSv)
+	}
+	mustHave(t, m, "SPICE:  on", "bind=all port=5940")
+
+	// Enabled -> disable in one menu pick (no form)
+	m.Update(R('s'))
+	m.Update(R('2')) // Disable SPICE
+	if len(f.spiceSv) != 2 || f.spiceSv[1].Enabled || f.spiceSv[1].Bind != "all" {
+		t.Fatalf("disable spice: %+v", f.spiceSv)
+	}
+	mustHave(t, m, "SPICE:  disabled")
+
+	// No config file: cannot edit
+	f.spice.HasFile = false
+	m.Update(R('s'))
+	mustHave(t, m, "No config file")
 }
 
 func TestKVMScreen80x24(t *testing.T) {

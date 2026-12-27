@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
 )
 
@@ -33,6 +34,15 @@ type KVMPlanView struct {
 	Lines   []string
 	Display string // local | vfio
 	Err     string
+}
+
+// SPICEView is the resolved host SPICE server setting shown (and editable) on the KVM screen.
+type SPICEView struct {
+	Enabled  bool
+	Bind     string // loopback | all
+	Port     int
+	Password string // "" = random password in <run>/spice.pw
+	HasFile  bool   // false = no boot.yaml to write to
 }
 
 // PortEntry is one row of the port table in boot.yaml kvm.ports.tables.<machine-id>.
@@ -92,6 +102,10 @@ type KVMService interface {
 	PortsLearn(ctx context.Context) (<-chan PortFound, error)
 	// SavePorts writes the machine's port policy: under "all" the exclude list, under "table" the port table.
 	SavePorts(machineID, policy string, entries []PortEntry, excludes []string) error
+	// SPICEView returns the effective host SPICE server settings (false HasFile = cannot save).
+	SPICEView() SPICEView
+	// SaveSPICE writes kvm.display.spice into the global config file, preserving comments.
+	SaveSPICE(v SPICEView) error
 }
 
 // ---- model ----
@@ -194,9 +208,72 @@ func (m *Model) kvmKey(k Key, act string) {
 		}
 	case r == 'p':
 		m.openPorts()
+	case r == 's':
+		m.openSPICE()
 	case r == 'a' || act == "select":
 		m.addonToggle()
 	}
+}
+
+func (m *Model) openSPICE() {
+	svc := m.kvmSvc()
+	if svc == nil {
+		m.message(L.Error, true, L.KVM.NoSvc)
+		return
+	}
+	v := svc.SPICEView()
+	if !v.HasFile {
+		m.message(L.Warning, true, L.KVM.SPICEHint, "No config file: cannot save SPICE settings.")
+		return
+	}
+	on := []string{"Enable / configure SPICE", "Disable SPICE", L.Cancel}
+	m.menu(L.KVM.SPICETitle, on, func(i int) {
+		if i == 2 {
+			return
+		}
+		v.Enabled = i == 0
+		if !v.Enabled {
+			m.saveSPICE(v)
+			return
+		}
+		m.confirm(L.KVM.SPICETitle, false, []string{L.KVM.SPICEHint, "", L.KVM.SPICEAsk}, func() {
+			m.form(L.KVM.SPICETitle, []string{L.KVM.SPICEHint}, []string{
+				L.KVM.SPICEBindAsk, L.KVM.SPICEPortAsk, L.KVM.SPICEPassAsk,
+			}, []string{v.Bind, strconv.Itoa(v.Port), v.Password}, func(vals []string) {
+				bind := strings.TrimSpace(vals[0])
+				if bind != "loopback" && bind != "all" {
+					m.warn(L.KVM.SPICEBindAsk)
+					return
+				}
+				port, err := strconv.Atoi(strings.TrimSpace(vals[1]))
+				if err != nil || port < 1024 || port > 65535 {
+					m.warn(L.KVM.SPICEPortAsk)
+					return
+				}
+				pw := strings.TrimSpace(vals[2])
+				if strings.ContainsAny(pw, " \t\n\r") {
+					m.warn("password must not contain whitespace")
+					return
+				}
+				v.Bind, v.Port, v.Password = bind, port, pw
+				if bind == "all" {
+					m.message(L.Warning, true, L.KVM.SPICEWarnAll, "", L.KVM.SPICESaved)
+				}
+				m.saveSPICE(v)
+			})
+		})
+	})
+}
+
+func (m *Model) saveSPICE(v SPICEView) {
+	if err := m.kvmSvc().SaveSPICE(v); err != nil {
+		m.fail(err)
+		return
+	}
+	if m.dlg == nil || m.dlg.Kind != dkMsg {
+		m.say(L.KVM.SPICESaved)
+	}
+	m.loadKVM()
 }
 
 func (m *Model) addonToggle() {
@@ -583,6 +660,14 @@ func (m *Model) drawKVM(c *Canvas) {
 				put("  "+k.DispLocal, StCur)
 			}
 			put("  "+k.DispVFIO, StDim)
+		}
+	}
+	if svc := m.kvmSvc(); svc != nil {
+		sp := svc.SPICEView()
+		if sp.Enabled {
+			put(fmt.Sprintf("%s  bind=%s port=%d", k.DispSPICE, sp.Bind, sp.Port), StOK)
+		} else {
+			put(k.DispSPICEOff, StDim)
 		}
 	}
 }
