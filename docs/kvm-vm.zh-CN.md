@@ -198,13 +198,14 @@ flatten|export` 都适用。MVP 中**没有**对运行中 VM 的热快照。
 `image.yaml` 的 `kvm.display.local.spice` 中对单个 VM 生效):
 
 ```yaml
+# boot.yaml 中写 kvm.display.spice，或 image.yaml 中写 kvm.display.local.spice：
 kvm:
   display:
-    local:
-      spice: {enabled: true, bind: loopback, port: 5930, password: ""}
+    spice: {enabled: true, bind: loopback, port: 5930, password: ""}
 ```
 
-启用后 omloader 跳过 `cage`/SDL,以 `-display none -device qxl-vga -spice ...` 启动 QEMU,并附带
+`image.yaml` 的 `kvm.display.local.spice` 逐字段覆盖宿主默认(包括 `enabled: false` 为单个
+VM 关闭)。启用后 omloader 跳过 `cage`/SDL,以 `-display none -device qxl-vga -spice ...` 启动 QEMU,并附带
 `spicevmc` vdagent 通道。相比 VNC 更流畅,配合 Windows `virt-viewer` 可获得原生输入、无缝鼠标;
 客户机安装 `spice-vdagent` 后剪贴板也可用。
 

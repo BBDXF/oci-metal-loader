@@ -314,15 +314,6 @@ func (k KVMImage) Resolved() KVMImage {
 	if k.Profile == "" {
 		k.Profile = KVMProfileLinux
 	}
-	if k.Display.Local.SPICE.Enabled == nil {
-		k.Display.Local.SPICE.Enabled = new(bool)
-	}
-	if k.Display.Local.SPICE.Bind == "" {
-		k.Display.Local.SPICE.Bind = "loopback"
-	}
-	if k.Display.Local.SPICE.Port == 0 {
-		k.Display.Local.SPICE.Port = 5930
-	}
 	def := func(v *string, d string) {
 		if *v == "" {
 			*v = d
@@ -347,15 +338,6 @@ func (k KVMImage) Resolved() KVMImage {
 	def(&k.Display.Local.Resolution, "native")
 	if k.Display.Local.Monitors == 0 {
 		k.Display.Local.Monitors = 1
-	}
-	if k.Display.Local.SPICE.Enabled == nil {
-		k.Display.Local.SPICE.Enabled = new(bool)
-	}
-	if k.Display.Local.SPICE.Bind == "" {
-		k.Display.Local.SPICE.Bind = "loopback"
-	}
-	if k.Display.Local.SPICE.Port == 0 {
-		k.Display.Local.SPICE.Port = 5930
 	}
 	if k.Devices.USB.XHCI.P2 == 0 {
 		k.Devices.USB.XHCI.P2 = 15

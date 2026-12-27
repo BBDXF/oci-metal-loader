@@ -217,13 +217,14 @@ Opt-in backend of `display.mode: local` (set in `boot.yaml` `kvm.display.spice` 
 `image.yaml` `kvm.display.local.spice` for one VM):
 
 ```yaml
+# in boot.yaml (kvm.display.spice), or in image.yaml (kvm.display.local.spice):
 kvm:
   display:
-    local:
-      spice: {enabled: true, bind: loopback, port: 5930, password: ""}
+    spice: {enabled: true, bind: loopback, port: 5930, password: ""}
 ```
 
-When enabled, omloader skips `cage`/SDL and launches QEMU with `-display none -device qxl-vga -spice ...`
+`image.yaml` `kvm.display.local.spice` overrides the host defaults field by field (including
+`enabled: false` to opt a single VM out). When enabled, omloader skips `cage`/SDL and launches QEMU with `-display none -device qxl-vga -spice ...`
 plus a `spicevmc` vdagent channel. It is faster and smoother than VNC, with native Windows
 viewer input, seamless mouse and (with `spice-vdagent` in the guest) clipboard.
 

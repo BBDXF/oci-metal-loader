@@ -87,7 +87,11 @@ func (e *Env) Prepare(a BootArgs) (*Prepared, error) {
 		mode = host.Display.Mode
 	}
 	p.Local = mode == "" || mode == string(DisplayLocal)
-	p.SPICE = p.Local && img.Display.Local.SPICE.Enabled != nil && *img.Display.Local.SPICE.Enabled
+	spice := img.Display.Local.SPICE
+	var spiceOn bool
+	spiceOn, spice.Bind, spice.Port, spice.Password = resolveKVMHostSPICE(spice, host.Display.SPICE)
+	p.SPICE = p.Local && spiceOn
+	img.Display.Local.SPICE = spice
 	p.Headless = !p.Local
 	if p.Local && !p.SPICE {
 		if g, _ := filepathGlob(e.path("/dev/dri/card*")); len(g) == 0 || os.Getenv("OMLOADER_KVM_HEADLESS") == "1" {
@@ -290,7 +294,7 @@ func (e *Env) Run(a BootArgs) int {
 		return fail(fmt.Errorf("image %s is not a kvm-vm image", a.Image))
 	}
 	img0 := res.Image.KVMOrDefault().Resolved()
-	spiceOn := img0.Display.Local.SPICE.Enabled != nil && *img0.Display.Local.SPICE.Enabled
+	spiceOn, _, _, _ := resolveKVMHostSPICE(img0.Display.Local.SPICE, res.Config.KVM.Display.SPICE)
 	pre := PreflightOpts{Img: img0, Accel: "kvm", Local: res.Config.KVM.Display.Mode != "vfio" && !spiceOn, SPICE: spiceOn, Share: img0.Shares.Folder.Enabled, DryRun: a.DryRun}
 	if img0.Debug.Accel == "tcg" {
 		pre.Accel = "tcg"
@@ -812,4 +816,32 @@ func (e *Env) finish(p *Prepared, crashed bool) int {
 	}
 	writeResult(p.Run, rc)
 	return rc
+}
+
+// resolveKVMHostSPICE merges image-level display.local.spice over boot.yaml kvm.display.spice
+// (and defaults: disabled, loopback, 5930, random password). A false Enabled explicitly opts out.
+func resolveKVMHostSPICE(img, host config.KVMDisplaySPICE) (bool, string, int, string) {
+	enabled := host.Enabled != nil && *host.Enabled
+	if img.Enabled != nil {
+		enabled = *img.Enabled
+	}
+	bind := host.Bind
+	if img.Bind != "" {
+		bind = img.Bind
+	}
+	if bind == "" {
+		bind = "loopback"
+	}
+	port := host.Port
+	if img.Port != 0 {
+		port = img.Port
+	}
+	if port == 0 {
+		port = 5930
+	}
+	pw := host.Password
+	if img.Password != "" {
+		pw = img.Password
+	}
+	return enabled, bind, port, pw
 }
