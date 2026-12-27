@@ -1180,4 +1180,4 @@ boot.yaml 提供同名宿主默认;`kvm run --display local|vfio [--debug-vnc]`�
 
 ### 13.8 决策清单与阶段更新
 - 决策 8 改为:**显示主模式 `local | vfio`**(均为本地显示);`remote` 降级为 `debug_vnc`(测试/诊断);客户机原生 RDP/Sunshine 仅文档。`local` 默认「cage + QEMU 自带 SDL(GTK 备选)」,`viewer`(SPICE/VNC unix socket)为回退;3D(virgl/venus)仅 Linux 客户机、后续。
-- 阶段:**Phase 1(MVP)**:kvm-vm + QEMU 启动器 + devd 动态 USB + `local`(cage+SDL)+ debug_vnc;**Phase 2**:GTK 备选、viewer 回退、virgl、nat/SMB/管理面板、资源 pinning、`hot_xhci`;**Phase 3**:`vfio`(含兜底)、venus、多显示器;**Phase 4+**:macOS 文档、SPICE usbredir、可回收 COW。
+- 阶段:**Phase 1(MVP)**:kvm-vm + QEMU 启动器 + devd 动态 USB + `local`(cage+SDL)+ debug_vnc;**Phase 2**:GTK 备选、`display.local.spice` 服务端(已实现:跳过 cage、TCP + 密码文件、外部 virt-viewer;不含 usbredir/TLS)、virgl、nat/SMB/管理面板、资源 pinning、`hot_xhci`;**Phase 3**:`vfio`(含兜底)、venus、多显示器;**Phase 4+**:macOS 文档、SPICE usbredir、可回收 COW。

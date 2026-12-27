@@ -208,8 +208,39 @@ apply. There are **no hot snapshots** of a running VM in the MVP.
   an error. There is no such `vfio`/headless display yet.
 
 Extra options: `display.local.toolkit: sdl` (only), `display.local.vga`, `display.local.resolution:
-native|WxH`, `display.local.monitors: 1` (only 1 in the MVP), and a diagnostic `debug_vnc` VNC server
-(testing/diagnostics).
+native|WxH`, `display.local.monitors: 1` (only 1 in the MVP), the optional `display.local.spice` server,
+and a diagnostic `debug_vnc` VNC server (testing/diagnostics).
+
+### SPICE display (`display.local.spice`)
+
+Opt-in backend of `display.mode: local` (set in `boot.yaml` `kvm.display.spice` for all VMs, or in
+`image.yaml` `kvm.display.local.spice` for one VM):
+
+```yaml
+kvm:
+  display:
+    local:
+      spice: {enabled: true, bind: loopback, port: 5930, password: ""}
+```
+
+When enabled, omloader skips `cage`/SDL and launches QEMU with `-display none -device qxl-vga -spice ...`
+plus a `spicevmc` vdagent channel. It is faster and smoother than VNC, with native Windows
+viewer input, seamless mouse and (with `spice-vdagent` in the guest) clipboard.
+
+- `bind: loopback` (default, `127.0.0.1`) or `all` (`0.0.0.0`, reachable from the LAN). **There is no
+  TLS/x509 in this release** — `bind: all` uses password auth only: use a trusted LAN or an SSH tunnel
+  (`ssh -L 5930:127.0.0.1:5930 <host>`), never expose it to the internet.
+- `port`: 1024..65535, default `5930`. `password`: optional; when empty a random password is written
+  to `<run>/spice.pw` (mode `0600`) and its path printed on stdout at boot.
+- **Client**: install `virt-viewer` on Windows (`remote-viewer.exe`, included in VirtViewer) and connect to
+  `spice://<host>:5930` (or `spice://localhost:5930` over an SSH tunnel), entering the password from
+  `<run>/spice.pw`. No viewer is bundled in the add-on.
+- **Guest**: install `spice-vdagent` (and enable its service) for clipboard/cursor resizing; Linux
+  guests also need the `qxl` DRM driver for QXL. `hid: window` semantics still apply (no host
+  evdev grab: QEMU's `usb-kbd` + `usb-tablet` receive input from the SPICE client), so the host
+  console/TUI stays usable.
+- Needs `/usr/lib/x86_64-linux-gnu/qemu/ui-spice-core.so` + `libspice-server1` from the add-on
+  (`omloader kvm doctor` checks `spice-ui`); no DRM device or `cage` is required.
 
 ## Resources (auto-detected, small host reserve)
 
@@ -286,7 +317,8 @@ lines, plan preview, display mode) and the **VM ports screen** (assign wizard, o
 ## The add-on (`kvm.sqfs`)
 
 KVM/QEMU binaries and libraries are **not** baked into the loader ISO. They ship as a single
-read-only squashfs, `omloader/addons/kvm.sqfs` (~25 MiB, no Mesa/LLVM/GTK), loop-mounted and
+read-only squashfs, `omloader/addons/kvm.sqfs` (~30 MiB, no Mesa/LLVM/GTK; includes QEMU SDL and
+optional SPICE server modules), loop-mounted and
 overlaid onto `/usr` by `omloader kvm addon attach`. `kvm run` / `doctor` auto-attach it once if QEMU
 is missing. The add-on is built against the full Debian trixie live base; a mini base may miss base
 libraries it expects.

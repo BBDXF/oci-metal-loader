@@ -108,6 +108,8 @@ func TestKVMHostDefaultsAndValidation(t *testing.T) {
 		"kvm:\n  ports: {policy: some}\n":                                                          "kvm.ports.policy",
 		"kvm:\n  resources: {hugepages: true}\n":                                                   "hugepages is not implemented",
 		"kvm:\n  display: {mode: vfio}\n":                                                          "vfio",
+		"kvm:\n  display: {spice: {bind: lan}}\n":                                                  "kvm.display.spice.bind",
+		"kvm:\n  display: {spice: {port: 80}}\n":                                                   "kvm.display.spice.port",
 		"kvm:\n  resources: {memory: 100}\n":                                                       "below 256M",
 		"kvm:\n  hotkeys: {force_stop: 'Ctrl + F12'}\n":                                            "invalid hotkey",
 		"kvm:\n  ports:\n    tables:\n      m1: [{name: a, hostports: ['1-2'], guest_slot: 16}]\n": "guest_slot",

@@ -45,6 +45,7 @@ type Prepared struct {
 	Share    string // virtiofsd socket ("" = off)
 	ShareDir string
 	VNC      bool
+	SPICE    bool
 	Cmd      Cmdline
 	Devd     devdcfg.Config
 	Notes    []string
@@ -86,12 +87,26 @@ func (e *Env) Prepare(a BootArgs) (*Prepared, error) {
 		mode = host.Display.Mode
 	}
 	p.Local = mode == "" || mode == string(DisplayLocal)
+	p.SPICE = p.Local && img.Display.Local.SPICE.Enabled != nil && *img.Display.Local.SPICE.Enabled
 	p.Headless = !p.Local
-	if p.Local {
+	if p.Local && !p.SPICE {
 		if g, _ := filepathGlob(e.path("/dev/dri/card*")); len(g) == 0 || os.Getenv("OMLOADER_KVM_HEADLESS") == "1" {
 			p.Headless = true
 			p.Notes = append(p.Notes, "no local display available: running headless (VNC/QMP only)")
 		}
+	}
+	if p.SPICE {
+		sp := img.Display.Local.SPICE
+		bind := sp.Bind
+		if bind == "" {
+			bind = "loopback"
+		}
+		if bind == "loopback" {
+			bind = "127.0.0.1"
+		} else {
+			bind = "<host-ip>"
+		}
+		p.Notes = append(p.Notes, fmt.Sprintf("SPICE display: spice://%s:%d (password in %s/spice.pw if unset; install spice-vdagent in the guest for clipboard/cursor)", bind, sp.Port, p.Run))
 	}
 	p.VNC = host.DebugVNC.Enabled
 	if v := img.Display.DebugVNC.Enabled; v != nil {
@@ -130,7 +145,7 @@ func (e *Env) Prepare(a BootArgs) (*Prepared, error) {
 	if rc.MemMiB, err = atoiMiB(mem); err != nil {
 		return nil, fmt.Errorf("memory: %w", err)
 	}
-	if p.Plan, err = MakePlanX(det, rc, PlanExtra{GUI: !p.Headless, Sockets: int(img.CPU.Sockets), Cores: int(img.CPU.Cores), Threads: int(img.CPU.Threads)}); err != nil {
+	if p.Plan, err = MakePlanX(det, rc, PlanExtra{GUI: !p.Headless && !p.SPICE, Sockets: int(img.CPU.Sockets), Cores: int(img.CPU.Cores), Threads: int(img.CPU.Threads)}); err != nil {
 		return nil, err
 	}
 
@@ -158,7 +173,8 @@ func (e *Env) Prepare(a BootArgs) (*Prepared, error) {
 	}
 	spec := QemuSpec{Name: a.Image, Img: p.Img, Host: host, Plan: p.Plan, Device: p.Device, ReadOnly: p.BP.ReadOnly, ImageDir: imageDir, RunDir: p.Run,
 		Accel: p.Accel, AIO: aio, Headless: p.Headless, NVRAM: p.NVRAM, ShareSock: p.Share, VNCEnabled: p.VNC,
-		VNCSecretFile: filepath.Join(p.Run, "vnc.pw"), Cage: p.Local}
+		VNCSecretFile: filepath.Join(p.Run, "vnc.pw"), SPICEEnabled: p.SPICE, SPICESecretFile: filepath.Join(p.Run, "spice.pw"),
+		Cage: p.Local && !p.SPICE}
 	if img.Firmware == "uefi" {
 		if spec.OVMFCode = e.OVMFCode(img.SecureBoot); spec.OVMFCode == "" {
 			spec.OVMFCode = "<OVMF_CODE not installed>"
@@ -274,7 +290,8 @@ func (e *Env) Run(a BootArgs) int {
 		return fail(fmt.Errorf("image %s is not a kvm-vm image", a.Image))
 	}
 	img0 := res.Image.KVMOrDefault().Resolved()
-	pre := PreflightOpts{Img: img0, Accel: "kvm", Local: res.Config.KVM.Display.Mode != "vfio", Share: img0.Shares.Folder.Enabled, DryRun: a.DryRun}
+	spiceOn := img0.Display.Local.SPICE.Enabled != nil && *img0.Display.Local.SPICE.Enabled
+	pre := PreflightOpts{Img: img0, Accel: "kvm", Local: res.Config.KVM.Display.Mode != "vfio" && !spiceOn, SPICE: spiceOn, Share: img0.Shares.Folder.Enabled, DryRun: a.DryRun}
 	if img0.Debug.Accel == "tcg" {
 		pre.Accel = "tcg"
 	}
@@ -446,7 +463,18 @@ func (e *Env) launch(p *Prepared) int {
 			return fail("%v", err)
 		}
 	}
-	if p.Local && !p.Headless {
+	if p.SPICE {
+		sp := p.Img.Display.Local.SPICE
+		pw := sp.Password
+		if pw == "" {
+			pw = e.Rand()
+			fmt.Fprintf(e.Out, "omloader: SPICE password in %s\n", filepath.Join(p.Run, "spice.pw"))
+		}
+		if err := os.WriteFile(filepath.Join(p.Run, "spice.pw"), []byte(pw), 0o600); err != nil {
+			return fail("%v", err)
+		}
+	}
+	if p.Local && !p.Headless && !p.SPICE {
 		os.MkdirAll(filepath.Join(p.Run, "xdg"), 0o700)
 	}
 	if err := devdcfg.Save(devdFile(p.Run), &p.Devd); err != nil {
@@ -467,7 +495,7 @@ func (e *Env) launch(p *Prepared) int {
 	}
 
 	// QEMU
-	spec := ProcSpec{Name: "qemu", Argv: p.Cmd.Argv, Env: p.Cmd.Env, LogFile: filepath.Join(p.Run, "qemu.log"), Stdin: p.Local && !p.Headless, Stdout: p.Img.Debug.Kernel != ""}
+	spec := ProcSpec{Name: "qemu", Argv: p.Cmd.Argv, Env: p.Cmd.Env, LogFile: filepath.Join(p.Run, "qemu.log"), Stdin: p.Local && !p.Headless && !p.SPICE, Stdout: p.Img.Debug.Kernel != ""}
 	qp, err := e.Procs.Start(spec)
 	if err != nil {
 		return fail("starting qemu: %v", err)

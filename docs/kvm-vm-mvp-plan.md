@@ -48,7 +48,8 @@
 | qemu-system-x86(62)+qemu-system-data(18)+ovmf(16)+swtpm+virtiofsd(3.7)+libcapstone/libnss3 等(原 core) | ≈129 MB |
 | qemu-system-gui(GTK3+SDL2+音频模块)、qemu-system-modules-opengl、cage(+xwayland)、mesa-libgallium(40)+**libllvm19(123)**+libz3(26)、gtk3 公共数据+adwaita(原 gui) | ≈335 MB(LLVM 为大头) |
 | **合并 `kvm.sqfs`** | **≈465 MB 安装 → ≈140–210 MB 压缩** |
-| 后续才可能加:samba(+38 MB)、spice 模块(已放弃) | 不在本 add-on |
+| 后续才可能加:samba(+38 MB) | 不在本 add-on |
+| 可选 SPICE 服务端(`qemu-system-modules-spice` 模块 + `libspice-server1` 运行库;无 GTK viewer) | ≈ +4–5 MB 压缩 |
 
 ---
 
@@ -75,7 +76,7 @@
 | `omloader kvm doctor`、`boot --dry-run` 打印 plan+QEMU 命令行(TUI `BootPreview` 复用) | **IN** | |
 | add-on 构建/发布/`kvm addon attach` | **IN** | §1 |
 | toram | **OUT** | 大 base 事实上不可行,仅 firmware 小文件无意义 |
-| 管理面板(Web)、SPICE/usbredir、`hot_xhci`、hub 子端口绑定、qcow2/dm-thin COW | **OUT** | |
+| 管理面板(Web)、SPICE usbredir、`hot_xhci`、hub 子端口绑定、qcow2/dm-thin COW | **OUT** | |
 
 ---
 

@@ -82,6 +82,7 @@ RUN mkdir -p /var/lib/omloader-kvm && dpkg-query -W -f='${Package}\t${Version}\n
  && ls -A1 /etc/alternatives | sort > /var/lib/omloader-kvm/alternatives.before && touch /var/lib/omloader-kvm/marker && sleep 1
 RUN apt-get update && apt-get install -y --no-install-recommends \
       qemu-system-x86 ovmf swtpm virtiofsd \
+      libspice-server1 libgstreamer1.0-0 libgstreamer-plugins-base1.0-0 libopus0 liborc-0.4-0t64 libjpeg62-turbo libsasl2-2 \
       seatd libseat1 libinput10 libinput-bin xkb-data libxkbcommon0 libudev1 \
       libwayland-client0 libwayland-server0 libwayland-cursor0 libwayland-egl1 libdrm2 libpixman-1-0 libepoxy0 \
       libglvnd0 libgles2 libvulkan1 libdisplay-info2 liblcms2-2 libliftoff0 \
@@ -89,10 +90,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       libxcb-res0 libxcb-shm0 libxcb-xfixes0 libxcb-xinput0 libx11-6 \
       libpulse0 libsamplerate0 libxext6 libxcursor1 libxi6 libxfixes3 libxrandr2 libxss1 libdecor-0-0 \
       libxfont2 libfontenc1 libxkbfile1 libxcvt0 libxshmfence1 libxau6 libxdmcp6 \
- && cd /tmp && apt-get download libgbm1 libegl1 libsdl2-2.0-0 libwlroots-0.18 cage xwayland xserver-common x11-xkb-utils libgl1 libglx0 qemu-system-gui qemu-system-modules-opengl \
+ && cd /tmp && apt-get download libgbm1 libegl1 libsdl2-2.0-0 libwlroots-0.18 cage xwayland xserver-common x11-xkb-utils libgl1 libglx0 qemu-system-gui qemu-system-modules-opengl qemu-system-modules-spice \
  && dpkg --force-depends -i libgbm1_*.deb libegl1_*.deb libsdl2-2.0-0_*.deb libwlroots-0.18_*.deb cage_*.deb xwayland_*.deb xserver-common_*.deb x11-xkb-utils_*.deb libgl1_*.deb libglx0_*.deb \
- && mkdir x && for d in qemu-system-gui_*.deb qemu-system-modules-opengl_*.deb; do dpkg-deb -x $d x; done \
+ && mkdir x && for d in qemu-system-gui_*.deb qemu-system-modules-opengl_*.deb qemu-system-modules-spice_*.deb; do dpkg-deb -x $d x; done \
  && cp x/usr/lib/x86_64-linux-gnu/qemu/ui-sdl.so x/usr/lib/x86_64-linux-gnu/qemu/ui-opengl.so /usr/lib/x86_64-linux-gnu/qemu/ \
+ && cp x/usr/lib/x86_64-linux-gnu/qemu/ui-spice-core.so x/usr/lib/x86_64-linux-gnu/qemu/chardev-spice.so x/usr/lib/x86_64-linux-gnu/qemu/hw-display-qxl.so x/usr/lib/x86_64-linux-gnu/qemu/audio-spice.so /usr/lib/x86_64-linux-gnu/qemu/ \
  && rm -rf /tmp/x /tmp/*.deb /var/lib/apt/lists/* /var/cache/apt/* /var/log/* /usr/share/man /usr/share/info /usr/share/lintian /usr/share/locale \
  && find /usr/share/doc -type f ! -name copyright -delete && find /usr/share/doc -type d -empty -delete \
  && ldconfig

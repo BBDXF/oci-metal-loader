@@ -136,10 +136,20 @@ type KVMDisplay struct {
 }
 
 type KVMDisplayLoc struct {
-	Toolkit    string `yaml:"toolkit" json:"toolkit"`       // sdl (only; software rendering, no OpenGL/Mesa)
-	VGA        string `yaml:"vga" json:"vga"`               // default: profile preset
-	Resolution string `yaml:"resolution" json:"resolution"` // native|WxH
-	Monitors   int    `yaml:"monitors" json:"monitors"`     // MVP: 1
+	Toolkit    string          `yaml:"toolkit" json:"toolkit"`       // sdl (only; software rendering, no OpenGL/Mesa)
+	VGA        string          `yaml:"vga" json:"vga"`               // default: profile preset
+	Resolution string          `yaml:"resolution" json:"resolution"` // native|WxH
+	Monitors   int             `yaml:"monitors" json:"monitors"`     // MVP: 1
+	SPICE      KVMDisplaySPICE `yaml:"spice" json:"spice"`
+}
+
+// KVMDisplaySPICE is the optional SPICE server backend under display.mode: local. It replaces
+// cage+SDL with `-display none -spice ...`, so a remote viewer (e.g. virt-viewer) drives the guest.
+type KVMDisplaySPICE struct {
+	Enabled  *bool  `yaml:"enabled" json:"enabled"`   // nil = inherit the host setting
+	Bind     string `yaml:"bind" json:"bind"`         // loopback (default) | all
+	Port     int    `yaml:"port" json:"port"`         // default 5930
+	Password string `yaml:"password" json:"password"` // "" = random password in <run>/spice.pw
 }
 
 // KVMDebugVNCCfg is the debug VNC server (test/diagnostics). Enabled is a pointer: nil = inherit the host setting.
@@ -223,8 +233,9 @@ type KVMHost struct {
 }
 
 type KVMHostDisp struct {
-	Mode    string `yaml:"mode" json:"mode"`       // local|vfio (vfio rejected in the MVP)
-	Toolkit string `yaml:"toolkit" json:"toolkit"` // sdl (only)
+	Mode    string          `yaml:"mode" json:"mode"`       // local|vfio (vfio rejected in the MVP)
+	Toolkit string          `yaml:"toolkit" json:"toolkit"` // sdl (only)
+	SPICE   KVMDisplaySPICE `yaml:"spice" json:"spice"`     // SPICE server defaults for image.yaml display.local.spice
 }
 
 type KVMHostExit struct {
@@ -303,6 +314,15 @@ func (k KVMImage) Resolved() KVMImage {
 	if k.Profile == "" {
 		k.Profile = KVMProfileLinux
 	}
+	if k.Display.Local.SPICE.Enabled == nil {
+		k.Display.Local.SPICE.Enabled = new(bool)
+	}
+	if k.Display.Local.SPICE.Bind == "" {
+		k.Display.Local.SPICE.Bind = "loopback"
+	}
+	if k.Display.Local.SPICE.Port == 0 {
+		k.Display.Local.SPICE.Port = 5930
+	}
 	def := func(v *string, d string) {
 		if *v == "" {
 			*v = d
@@ -327,6 +347,15 @@ func (k KVMImage) Resolved() KVMImage {
 	def(&k.Display.Local.Resolution, "native")
 	if k.Display.Local.Monitors == 0 {
 		k.Display.Local.Monitors = 1
+	}
+	if k.Display.Local.SPICE.Enabled == nil {
+		k.Display.Local.SPICE.Enabled = new(bool)
+	}
+	if k.Display.Local.SPICE.Bind == "" {
+		k.Display.Local.SPICE.Bind = "loopback"
+	}
+	if k.Display.Local.SPICE.Port == 0 {
+		k.Display.Local.SPICE.Port = 5930
 	}
 	if k.Devices.USB.XHCI.P2 == 0 {
 		k.Devices.USB.XHCI.P2 = 15

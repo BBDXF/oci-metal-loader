@@ -69,7 +69,8 @@ func (e *Env) OVMFVarsTemplate(secure bool) string {
 type PreflightOpts struct {
 	Img       config.KVMImage // resolved
 	Accel     string          // kvm | tcg
-	Local     bool            // local display wanted (cage)
+	Local     bool            // local cage+SDL display wanted
+	SPICE     bool            // SPICE server wanted (no cage/DRM needed)
 	Share     bool
 	DryRun    bool // do not auto-attach the add-on
 	NeedLibs  bool // run ldd checks (doctor)
@@ -133,6 +134,16 @@ func (e *Env) Preflight(o PreflightOpts) []Check {
 			add("ovmf", "fail", "OVMF firmware not found (secure_boot=%v): the add-on must ship the ovmf package", o.Img.SecureBoot)
 		} else {
 			add("ovmf", "ok", "%s", c)
+		}
+	}
+	if o.SPICE {
+		if g, _ := filepathGlob(e.path("/usr/lib/*/qemu/ui-spice-core.so")); len(g) == 0 {
+			add("spice-ui", "warn", "QEMU SPICE UI module (ui-spice-core.so) not found: `-spice` needs the SPICE modules in the add-on")
+		} else {
+			add("spice-ui", "ok", "%s", g[0])
+			if o.NeedLibs {
+				e.libsCheck(&cs, "spice-ui", g[0])
+			}
 		}
 	}
 	if o.Local {

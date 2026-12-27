@@ -67,8 +67,14 @@ func render(t *testing.T, s QemuSpec) string {
 func TestCmdlineGolden(t *testing.T) {
 	t.Setenv("TZ", "UTC")
 	yes := true
+	spice := config.KVMDisplaySPICE{Enabled: &yes}
 	cases := map[string]func() QemuSpec{
 		"linux": func() QemuSpec { return baseSpec(config.KVMImage{}) },
+		"linux-spice": func() QemuSpec {
+			s := baseSpec(config.KVMImage{Display: config.KVMDisplay{Local: config.KVMDisplayLoc{SPICE: spice}}})
+			s.Cage, s.SPICEEnabled, s.SPICESecretFile = false, true, "/run/omloader/kvm/vm1/spice.pw"
+			return s
+		},
 		"windows": func() QemuSpec {
 			s := baseSpec(config.KVMImage{Profile: "windows", Net: config.KVMNet{Hostfwd: []string{"tcp::3389-:3389"}}})
 			s.Plan = Plan{VCPUs: 12, Sockets: 1, Cores: 6, Threads: 2, MemMiB: 16384}
@@ -132,6 +138,34 @@ func TestCmdlineInvariants(t *testing.T) {
 	c, _ = BuildQemu(s)
 	if n := len(c.Argv); c.Argv[n-2] != "-foo" || len(c.Warn) != 1 {
 		t.Fatal(c.Argv[n-2:], c.Warn)
+	}
+	// SPICE: no cage/SDL, qxl-vga by default, loopback+secret+vdagent, optional all-interface warning
+	spiceYes := true
+	sp := baseSpec(config.KVMImage{Display: config.KVMDisplay{Local: config.KVMDisplayLoc{SPICE: config.KVMDisplaySPICE{Enabled: &spiceYes}}}})
+	sp.Img = sp.Img.Resolved()
+	sp.Cage, sp.SPICEEnabled, sp.SPICESecretFile = false, true, "/run/omloader/kvm/vm1/spice.pw"
+	c, err = BuildQemu(sp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	js := strings.Join(c.Argv, " ")
+	for _, must := range []string{"-display none", "-device qxl-vga", "-object secret,id=spicesec,file=/run/omloader/kvm/vm1/spice.pw",
+		"-spice addr=127.0.0.1,port=5930,password-secret=spicesec", "-chardev spicevmc,id=vdagent,name=vdagent", "name=com.redhat.spice.0"} {
+		if !strings.Contains(js, must) {
+			t.Errorf("spice: missing %q", must)
+		}
+	}
+	if c.Argv[0] != "qemu-system-x86_64" || len(c.Env) != 0 {
+		t.Fatalf("spice must not be cage-wrapped: %s %v", c.Argv[0], c.Env)
+	}
+	sp.Img.Display.Local.SPICE = config.KVMDisplaySPICE{Enabled: &spiceYes, Bind: "all", Port: 5940}
+	c, err = BuildQemu(sp)
+	if err != nil || !strings.Contains(strings.Join(c.Argv, " "), "-spice addr=0.0.0.0,port=5940,password-secret=spicesec") || len(c.Warn) != 1 {
+		t.Fatalf("spice all: %v %v %v", c.Argv, c.Warn, err)
+	}
+	sp.SPICESecretFile = ""
+	if _, err := BuildQemu(sp); err == nil {
+		t.Fatal("spice without secret file must fail")
 	}
 }
 

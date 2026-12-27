@@ -32,6 +32,9 @@ type QemuSpec struct {
 	// VNCSecretFile: file with the debug VNC password (secret object); used when debug_vnc is on.
 	VNCSecretFile string
 	VNCEnabled    bool
+	// SPICE server (opt-in backend of display local; skips cage/SDL).
+	SPICEEnabled    bool
+	SPICESecretFile string
 	// Cage wraps the command for display local (ignored when Headless).
 	Cage bool
 	// ExtraEnv is appended to the child environment (tests).
@@ -195,9 +198,13 @@ func BuildQemu(s QemuSpec) (Cmdline, error) {
 
 	// display
 	switch {
-	case s.Headless:
+	case s.Headless, s.SPICEEnabled:
 		add("-display", "none")
-		add("-device", vgaDevice(k))
+		vga := vgaDevice(k)
+		if s.SPICEEnabled && vga == "VGA" {
+			vga = "qxl-vga" // SPICE's native paravirtualised VGA (mouse/resize/vdagent)
+		}
+		add("-device", vga)
 	default:
 		sdl := "sdl,gl=off"
 		if !s.Cage { // not under cage (tests/outer window): keep windowed
@@ -206,6 +213,24 @@ func BuildQemu(s QemuSpec) (Cmdline, error) {
 			add("-display", sdl+",full-screen=on")
 		}
 		add("-device", vgaDevice(k))
+	}
+	if s.SPICEEnabled {
+		if s.SPICESecretFile == "" {
+			return c, fmt.Errorf("kvm: display.local.spice needs a secret file")
+		}
+		host, port := "127.0.0.1", k.Display.Local.SPICE.Port
+		if port == 0 {
+			port = 5930
+		}
+		if b := k.Display.Local.SPICE.Bind; b != "" && b != "loopback" {
+			host = "0.0.0.0"
+			warn("spice listens on all interfaces (no TLS: use a trusted network or an SSH tunnel)")
+		}
+		add("-object", "secret,id=spicesec,file="+s.SPICESecretFile)
+		add("-spice", fmt.Sprintf("addr=%s,port=%d,password-secret=spicesec", host, port))
+		add("-chardev", "spicevmc,id=vdagent,name=vdagent")
+		add("-device", "virtio-serial-pci,id=vserial0")
+		add("-device", "virtserialport,bus=vserial0.0,chardev=vdagent,name=com.redhat.spice.0")
 	}
 	if s.VNCEnabled {
 		if s.VNCSecretFile == "" {
@@ -249,7 +274,7 @@ func BuildQemu(s QemuSpec) (Cmdline, error) {
 		add(k.QemuArgs...)
 	}
 
-	if s.Cage && !s.Headless {
+	if s.Cage && !s.Headless && !s.SPICEEnabled {
 		c.Env = CageEnv(filepath.Join(s.RunDir, "xdg"))
 		c.Argv = append([]string{"cage", "-s", "--"}, a...)
 	} else {

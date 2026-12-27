@@ -43,6 +43,7 @@ func validateKVMHost(k KVMHost, add addFn, enum enumFn) {
 		notImpl(add, "kvm.display.mode", "display mode \"vfio\" (GPU passthrough)")
 	}
 	enum("kvm.display.toolkit", k.Display.Toolkit, "sdl")
+	validateKVMHostSPICE("kvm.display.spice", k.Display.SPICE, add, enum)
 	enum("kvm.exit.action", k.Exit.Action, "poweroff", "reboot", "tui")
 	enum("kvm.exit.on_crash", k.Exit.OnCrash, "poweroff", "reboot", "tui")
 	enum("kvm.ports.policy", k.Ports.Policy, "all", "table")
@@ -111,6 +112,17 @@ func validatePortTable(path string, t []KVMPortEntry, add addFn) {
 
 // XHCIMaxPortsCfg mirrors kvm.XHCIMaxPorts (QEMU XHCI_MAXPORTS_2/3); internal/kvm imports config, so it is repeated here.
 const XHCIMaxPortsCfg = 15
+
+// validateKVMHostSPICE checks the SPICE server options (shared by host defaults and image.yaml).
+func validateKVMHostSPICE(path string, s KVMDisplaySPICE, add addFn, enum enumFn) {
+	enum(path+".bind", s.Bind, "", "loopback", "all")
+	if s.Port != 0 && (s.Port < 1024 || s.Port > 65535) {
+		add(path+".port", "must be 1024..65535 (or 0 for the default 5930)")
+	}
+	if strings.ContainsAny(s.Password, " \t\n\r") {
+		add(path+".password", "must not contain whitespace")
+	}
+}
 
 // validateKVMImage checks the image.yaml `kvm:` block (type kvm-vm).
 func validateKVMImage(k KVMImage, add addFn, enum enumFn) {
@@ -213,6 +225,7 @@ func validateKVMImage(k KVMImage, add addFn, enum enumFn) {
 	if k.Display.Local.Monitors < 0 || k.Display.Local.Monitors > 1 {
 		add(p+".display.local.monitors", "only 1 monitor is supported in this release")
 	}
+	validateKVMHostSPICE(p+".display.local.spice", k.Display.Local.SPICE, add, enum)
 	if b := k.Display.DebugVNC.Bind; b != "" {
 		enum(p+".display.debug_vnc.bind", b, "loopback", "all")
 	}
