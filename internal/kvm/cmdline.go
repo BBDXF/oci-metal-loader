@@ -32,7 +32,7 @@ type QemuSpec struct {
 	// VNCSecretFile: file with the debug VNC password (secret object); used when debug_vnc is on.
 	VNCSecretFile string
 	VNCEnabled    bool
-	// SPICE server (opt-in backend of display local; skips cage/SDL).
+	// SPICE server (opt-in overlay: coexists with local cage+SDL, or sole display when headless/no DRM).
 	SPICEEnabled    bool
 	SPICESecretFile string
 	// Cage wraps the command for display local (ignored when Headless).
@@ -198,13 +198,9 @@ func BuildQemu(s QemuSpec) (Cmdline, error) {
 
 	// display
 	switch {
-	case s.Headless, s.SPICEEnabled:
+	case s.Headless:
 		add("-display", "none")
-		vga := vgaDevice(k)
-		if s.SPICEEnabled && vga == "VGA" {
-			vga = "qxl-vga" // SPICE's native paravirtualised VGA (mouse/resize/vdagent)
-		}
-		add("-device", vga)
+		add("-device", vgaDevice(k))
 	default:
 		sdl := "sdl,gl=off"
 		if !s.Cage { // not under cage (tests/outer window): keep windowed
@@ -274,7 +270,7 @@ func BuildQemu(s QemuSpec) (Cmdline, error) {
 		add(k.QemuArgs...)
 	}
 
-	if s.Cage && !s.Headless && !s.SPICEEnabled {
+	if s.Cage && !s.Headless {
 		c.Env = CageEnv(filepath.Join(s.RunDir, "xdg"))
 		c.Argv = append([]string{"cage", "-s", "--"}, a...)
 	} else {

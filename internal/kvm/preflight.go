@@ -70,7 +70,7 @@ type PreflightOpts struct {
 	Img       config.KVMImage // resolved
 	Accel     string          // kvm | tcg
 	Local     bool            // local cage+SDL display wanted
-	SPICE     bool            // SPICE server wanted (no cage/DRM needed)
+	SPICE     bool            // SPICE server wanted (overlay on local display, or sole backend when headless)
 	Share     bool
 	DryRun    bool // do not auto-attach the add-on
 	NeedLibs  bool // run ldd checks (doctor)
@@ -148,7 +148,7 @@ func (e *Env) Preflight(o PreflightOpts) []Check {
 	}
 	if o.Local {
 		if g, _ := filepathGlob(e.path("/dev/dri/card*")); len(g) == 0 {
-			add("drm", "warn", "no /dev/dri/card*: no local display possible; the VM runs headless (use debug_vnc to look at it)")
+			add("drm", "warn", "no /dev/dri/card*: no local display; the VM runs headless (SPICE/debug_vnc/QMP only)")
 		} else {
 			add("drm", "ok", "%d DRM device(s) (pixman renderer on dumb buffers; no GL needed)", len(g))
 			if cage, err := e.LookPath("cage"); err != nil {

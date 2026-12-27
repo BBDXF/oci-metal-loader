@@ -211,10 +211,10 @@ Extra options: `display.local.toolkit: sdl` (only), `display.local.vga`, `displa
 native|WxH`, `display.local.monitors: 1` (only 1 in the MVP), the optional `display.local.spice` server,
 and a diagnostic `debug_vnc` VNC server (testing/diagnostics).
 
-### SPICE display (`display.local.spice`)
+### SPICE server (`display.local.spice`, optional overlay)
 
-Opt-in backend of `display.mode: local` (set in `boot.yaml` `kvm.display.spice` for all VMs, or in
-`image.yaml` `kvm.display.local.spice` for one VM):
+Add a SPICE server **alongside** the normal local `cage + SDL` display (set in `boot.yaml`
+`kvm.display.spice` for all VMs, or in `image.yaml` `kvm.display.local.spice` for one VM):
 
 ```yaml
 # in boot.yaml (kvm.display.spice), or in image.yaml (kvm.display.local.spice):
@@ -224,9 +224,11 @@ kvm:
 ```
 
 `image.yaml` `kvm.display.local.spice` overrides the host defaults field by field (including
-`enabled: false` to opt a single VM out). When enabled, omloader skips `cage`/SDL and launches QEMU with `-display none -device qxl-vga -spice ...`
-plus a `spicevmc` vdagent channel. It is faster and smoother than VNC, with native Windows
-viewer input, seamless mouse and (with `spice-vdagent` in the guest) clipboard.
+`enabled: false` to opt a single VM out). Local operation is **unchanged**: the VM still opens
+full-screen on the host console via `cage + SDL` with `usb-kbd` + `usb-tablet` (normal mouse/keyboard,
+no host evdev grab), and `-spice ...` plus a `spicevmc` vdagent channel is added so another
+machine can connect with `virt-viewer` as well. On a host without `/dev/dri`, the local
+console falls back to headless and SPICE becomes the only display backend.
 
 - `bind: loopback` (default, `127.0.0.1`) or `all` (`0.0.0.0`, reachable from the LAN). **There is no
   TLS/x509 in this release** — `bind: all` uses password auth only: use a trusted LAN or an SSH tunnel
@@ -236,12 +238,12 @@ viewer input, seamless mouse and (with `spice-vdagent` in the guest) clipboard.
 - **Client**: install `virt-viewer` on Windows (`remote-viewer.exe`, included in VirtViewer) and connect to
   `spice://<host>:5930` (or `spice://localhost:5930` over an SSH tunnel), entering the password from
   `<run>/spice.pw`. No viewer is bundled in the add-on.
-- **Guest**: install `spice-vdagent` (and enable its service) for clipboard/cursor resizing; Linux
-  guests also need the `qxl` DRM driver for QXL. `hid: window` semantics still apply (no host
-  evdev grab: QEMU's `usb-kbd` + `usb-tablet` receive input from the SPICE client), so the host
-  console/TUI stays usable.
+- **Guest**: install `spice-vdagent` (and enable its service) for clipboard/cursor resizing over SPICE;
+  Linux guests also need the `qxl` DRM driver to use `display.local.vga: qxl`. `hid: window` semantics
+  still apply (no host evdev grab: QEMU's `usb-kbd` + `usb-tablet` receive local and SPICE input),
+  so the host console/TUI stays usable.
 - Needs `/usr/lib/x86_64-linux-gnu/qemu/ui-spice-core.so` + `libspice-server1` from the add-on
-  (`omloader kvm doctor` checks `spice-ui`); no DRM device or `cage` is required.
+  (`omloader kvm doctor` checks `spice-ui`).
 
 ## Resources (auto-detected, small host reserve)
 

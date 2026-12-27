@@ -101,10 +101,10 @@ guest_defaults:
 kvm:
   enabled: true
   display:
-    mode: local             # local (cage + SDL window on the host console, or SPICE backend below) | vfio (GPU passthrough: NOT implemented yet)
+    mode: local             # local (cage + SDL window on the host console, optional SPICE server below) | vfio (GPU passthrough: NOT implemented yet)
     toolkit: sdl            # sdl (software rendering; no GL/Mesa)
     spice:
-      enabled: false        # opt-in SPICE server instead of cage+SDL; connect with virt-viewer from another machine
+      enabled: false        # opt-in SPICE server alongside cage+SDL (local console stays usable); connect with virt-viewer from another machine
       bind: loopback         # loopback (127.0.0.1) | all (0.0.0.0; no TLS: trusted LAN or SSH tunnel only)
       port: 5930            # TCP port for the SPICE server
       password: ""          # "" = random password written to <run>/spice.pw (0600)

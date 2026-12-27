@@ -72,7 +72,12 @@ func TestCmdlineGolden(t *testing.T) {
 		"linux": func() QemuSpec { return baseSpec(config.KVMImage{}) },
 		"linux-spice": func() QemuSpec {
 			s := baseSpec(config.KVMImage{Display: config.KVMDisplay{Local: config.KVMDisplayLoc{SPICE: spice}}})
-			s.Cage, s.SPICEEnabled, s.SPICESecretFile = false, true, "/run/omloader/kvm/vm1/spice.pw"
+			s.SPICEEnabled, s.SPICESecretFile = true, "/run/omloader/kvm/vm1/spice.pw"
+			return s
+		},
+		"headless-spice": func() QemuSpec {
+			s := baseSpec(config.KVMImage{Display: config.KVMDisplay{Local: config.KVMDisplayLoc{SPICE: spice}}})
+			s.Cage, s.Headless, s.SPICEEnabled, s.SPICESecretFile = false, true, true, "/run/omloader/kvm/vm1/spice.pw"
 			return s
 		},
 		"windows": func() QemuSpec {
@@ -139,24 +144,29 @@ func TestCmdlineInvariants(t *testing.T) {
 	if n := len(c.Argv); c.Argv[n-2] != "-foo" || len(c.Warn) != 1 {
 		t.Fatal(c.Argv[n-2:], c.Warn)
 	}
-	// SPICE: no cage/SDL, qxl-vga by default, loopback+secret+vdagent, optional all-interface warning
+	// SPICE is an overlay: local cage+SDL stays active; headless hosts use -display none + -spice.
 	spiceYes := true
 	sp := baseSpec(config.KVMImage{Display: config.KVMDisplay{Local: config.KVMDisplayLoc{SPICE: config.KVMDisplaySPICE{Enabled: &spiceYes}}}})
 	sp.Img = sp.Img.Resolved()
-	sp.Cage, sp.SPICEEnabled, sp.SPICESecretFile = false, true, "/run/omloader/kvm/vm1/spice.pw"
+	sp.SPICEEnabled, sp.SPICESecretFile = true, "/run/omloader/kvm/vm1/spice.pw"
 	c, err = BuildQemu(sp)
 	if err != nil {
 		t.Fatal(err)
 	}
 	js := strings.Join(c.Argv, " ")
-	for _, must := range []string{"-display none", "-device qxl-vga", "-object secret,id=spicesec,file=/run/omloader/kvm/vm1/spice.pw",
+	for _, must := range []string{"-display sdl,gl=off,full-screen=on", "-object secret,id=spicesec,file=/run/omloader/kvm/vm1/spice.pw",
 		"-spice addr=127.0.0.1,port=5930,password-secret=spicesec", "-chardev spicevmc,id=vdagent,name=vdagent", "name=com.redhat.spice.0"} {
 		if !strings.Contains(js, must) {
-			t.Errorf("spice: missing %q", must)
+			t.Errorf("spice overlay: missing %q", must)
 		}
 	}
-	if c.Argv[0] != "qemu-system-x86_64" || len(c.Env) != 0 {
-		t.Fatalf("spice must not be cage-wrapped: %s %v", c.Argv[0], c.Env)
+	if c.Argv[0] != "cage" || len(c.Env) == 0 {
+		t.Fatalf("spice overlay must keep cage+SDL: %s %v", c.Argv[0], c.Env)
+	}
+	sp.Headless, sp.Cage = true, false
+	c, err = BuildQemu(sp)
+	if err != nil || !strings.Contains(strings.Join(c.Argv, " "), "-display none") || c.Argv[0] != "qemu-system-x86_64" {
+		t.Fatalf("headless spice: %v %v", c.Argv, err)
 	}
 	sp.Img.Display.Local.SPICE = config.KVMDisplaySPICE{Enabled: &spiceYes, Bind: "all", Port: 5940}
 	c, err = BuildQemu(sp)

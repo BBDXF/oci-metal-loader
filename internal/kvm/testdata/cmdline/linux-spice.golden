@@ -1,3 +1,14 @@
+ENV XDG_RUNTIME_DIR=/run/omloader/kvm/vm1/xdg
+ENV LIBSEAT_BACKEND=builtin
+ENV WLR_BACKENDS=drm,libinput
+ENV WLR_RENDERER=pixman
+ENV WLR_NO_HARDWARE_CURSORS=1
+ENV WLR_LIBINPUT_NO_DEVICES=1
+ENV SDL_VIDEODRIVER=x11
+ENV SDL_RENDER_DRIVER=software
+cage
+-s
+--
 qemu-system-x86_64
 -name omloader-vm1,process=omloader-vm1
 -nodefaults
@@ -22,8 +33,8 @@ qemu-system-x86_64
 -device virtio-blk-pci,drive=osdisk,serial=omloader-root,bootindex=0,iothread=io1,num-queues=6,write-cache=on
 -netdev user,id=net0
 -device virtio-net-pci,netdev=net0
--display none
--device qxl-vga
+-display sdl,gl=off,full-screen=on
+-device VGA
 -object secret,id=spicesec,file=/run/omloader/kvm/vm1/spice.pw
 -spice addr=127.0.0.1,port=5930,password-secret=spicesec
 -chardev spicevmc,id=vdagent,name=vdagent

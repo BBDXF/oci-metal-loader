@@ -192,10 +192,10 @@ flatten|export` 都适用。MVP 中**没有**对运行中 VM 的热快照。
 额外选项:`display.local.toolkit: sdl`(仅)、`display.local.vga`、`display.local.resolution: native|WxH`、
 `display.local.monitors: 1`(MVP 仅 1)、可选的 `display.local.spice` 服务端,以及诊断用 `debug_vnc` VNC 服务器(测试/诊断)。
 
-### SPICE 显示(`display.local.spice`)
+### SPICE 服务端(`display.local.spice`,可选叠加)
 
-`display.mode: local` 的可选后端(在 `boot.yaml` 的 `kvm.display.spice` 中对所有 VM 生效,或在
-`image.yaml` 的 `kvm.display.local.spice` 中对单个 VM 生效):
+在正常的本地 `cage + SDL` 显示**之外**额外开启 SPICE 服务端(在 `boot.yaml` 的
+`kvm.display.spice` 中对所有 VM 生效,或在 `image.yaml` 的 `kvm.display.local.spice` 中对单个 VM 生效):
 
 ```yaml
 # boot.yaml 中写 kvm.display.spice，或 image.yaml 中写 kvm.display.local.spice：
@@ -205,22 +205,23 @@ kvm:
 ```
 
 `image.yaml` 的 `kvm.display.local.spice` 逐字段覆盖宿主默认(包括 `enabled: false` 为单个
-VM 关闭)。启用后 omloader 跳过 `cage`/SDL,以 `-display none -device qxl-vga -spice ...` 启动 QEMU,并附带
-`spicevmc` vdagent 通道。相比 VNC 更流畅,配合 Windows `virt-viewer` 可获得原生输入、无缝鼠标;
-客户机安装 `spice-vdagent` 后剪贴板也可用。
+VM 关闭)。**本地使用完全不变**:VM 仍然通过 `cage + SDL` 全屏显示在宿主控制台,用
+`usb-kbd` + `usb-tablet` 提供正常鼠标/键盘(不抢占宿主 evdev);同时 QEMU 附加
+`-spice ...` 与 `spicevmc` vdagent 通道,另一台机器可用 `virt-viewer` 连接。若宿主没有
+`/dev/dri`,本地控制台退化为无头,此时 SPICE 成为唯一显示后端。
 
 - `bind: loopback`(默认 `127.0.0.1`)或 `all`(`0.0.0.0`,可从局域网连接)。**本版本没有 TLS/x509**,
   `bind: all` 仅密码认证:只限于可信局域网或配合 SSH 隧道(`ssh -L 5930:127.0.0.1:5930 <host>`),
   不要暴露到公网。
 - `port`:1024..65535,默认 `5930`;`password`:可留空,此时随机密码写入 `<run>/spice.pw`(`0600`),
-  启动时打印到 stdout。
+  启动时打印路径到 stdout。
 - **客户端**:Windows 安装 `virt-viewer`(`remote-viewer.exe`),连接 `spice://<host>:5930`
   (SSH 隧道则用 `spice://localhost:5930`),输入 `<run>/spice.pw` 中的密码。add-on 不内置查看器。
-- **客户机**:安装并启用 `spice-vdagent` 以启用剪贴板/自适应分辨率;Linux 客户机还需 `qxl` 驱动。
-  `hid: window` 语义依然适用(不抢占宿主 evdev:SPICE 客户端输入送到 QEMU 的
-  `usb-kbd` + `usb-tablet`),宿主控制台/TUI 不受影响。
+- **客户机**:安装并启用 `spice-vdagent` 以启用 SPICE 剪贴板/自适应分辨率;Linux 客户机若设
+  `display.local.vga: qxl` 还需 `qxl` 驱动。`hid: window` 语义依然适用(不抢占宿主 evdev:
+  QEMU 的 `usb-kbd` + `usb-tablet` 接收本地与 SPICE 输入),宿主控制台/TUI 不受影响。
 - 需要 add-on 中的 `/usr/lib/x86_64-linux-gnu/qemu/ui-spice-core.so` + `libspice-server1`
-  (`omloader kvm doctor` 检查 `spice-ui`);此模式不需要 DRM 设备或 `cage`。
+  (`omloader kvm doctor` 检查 `spice-ui`)。
 
 ## 资源(自动探测,少量宿主预留)
 
