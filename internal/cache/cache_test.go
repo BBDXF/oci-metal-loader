@@ -34,3 +34,29 @@ func TestGC(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestMetaFailMarker(t *testing.T) {
+	c := &Cache{Dir: t.TempDir()}
+	if c.MetaFailed("k") {
+		t.Fatal("fresh cache must not report a failure")
+	}
+	if err := c.PutMetaFail("k"); err != nil {
+		t.Fatal(err)
+	}
+	if !c.MetaFailed("k") {
+		t.Fatal("marker not honoured")
+	}
+	c.ClearMetaFail("k")
+	if c.MetaFailed("k") {
+		t.Fatal("marker not cleared")
+	}
+	if err := c.PutMetaFail("k"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Clear(); err != nil {
+		t.Fatal(err)
+	}
+	if c.MetaFailed("k") {
+		t.Fatal("Clear must remove failure markers too")
+	}
+}
