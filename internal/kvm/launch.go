@@ -306,6 +306,9 @@ func (e *Env) Run(a BootArgs) int {
 	if img0.Debug.Accel == "tcg" {
 		pre.Accel = "tcg"
 	}
+	if pre.Accel == "kvm" && !a.DryRun {
+		e.LoadKVMModule() // early: modules-load.d no longer lists kvm_intel/kvm_amd unconditionally
+	}
 	checks := e.Preflight(pre)
 	if a.DryRun {
 		p, err := e.Prepare(a)

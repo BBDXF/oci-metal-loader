@@ -137,7 +137,8 @@ func newRig(t *testing.T, imageYAML string) *rig {
 		run: filepath.Join(tmp, "run/vm1"), startFail: map[string]error{}, onStart: map[string]func(*rig, ProcSpec, *fakeProc){}, procs: map[string]*fakeProc{},
 		sigCh: make(chan os.Signal, 4)}
 	cpus := smt(4, 2, 0)
-	extra := map[string]string{"proc/cpuinfo": "flags : fpu vmx sse", "dev/kvm": "",
+	extra := map[string]string{"proc/cpuinfo": "vendor_id : GenuineIntel\nflags : fpu vmx sse", "dev/kvm": "",
+		"sys/module/kvm_intel/initstate": "live", // the CPU modalias already loaded the vendor module
 		"usr/share/OVMF/OVMF_CODE_4M.fd": "code", "usr/share/OVMF/OVMF_VARS_4M.fd": "vars-template"}
 	for i := range cpus {
 		extra[fmt.Sprintf("sys/devices/system/cpu/cpu%d/cpufreq/scaling_governor", i)] = "powersave"
@@ -395,8 +396,14 @@ func TestRunPreflightFailsWithoutKVM(t *testing.T) {
 	if rc := r.e.Run(r.args()); rc != 1 || !strings.Contains(r.err.String(), "/dev/kvm") {
 		t.Fatal(rc, r.err.String())
 	}
-	if len(r.log) != 0 {
-		t.Fatalf("nothing may run after a failed preflight: %v", r.log)
+	// a failed preflight may modprobe the vendor module (LoadKVMModule + the kvm check's diagnosis), nothing else may run
+	if len(r.log) == 0 {
+		t.Fatal("expected the KVM module load attempts")
+	}
+	for _, l := range r.log {
+		if l != "run modprobe kvm_intel" {
+			t.Fatalf("nothing but the KVM module load may run after a failed preflight: %v", r.log)
+		}
 	}
 }
 
