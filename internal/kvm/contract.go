@@ -216,4 +216,7 @@ type BootArgs struct {
 	ConfigPath            string // -c
 	ImagesRoot, SnapRoot  string
 	ImageCfg              *config.Image // parsed image.yaml (res.Image)
+	// ExtraDisks overrides image.yaml kvm.extra_disks for this boot (nil = use image.yaml). The macOS
+	// install phase passes [OpenCore cd, recovery disk]; the run phase boots from the image.yaml entry alone.
+	ExtraDisks []config.KVMExtraDisk
 }

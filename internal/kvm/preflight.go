@@ -75,6 +75,8 @@ type PreflightOpts struct {
 	DryRun    bool // do not auto-attach the add-on
 	NeedLibs  bool // run ldd checks (doctor)
 	CheckDisk string
+	// ExtraDisks is the BootArgs override (nil = Img.ExtraDisks); the macOS checks must see it.
+	ExtraDisks []config.KVMExtraDisk
 }
 
 // ---- CPU vendor / KVM module (kvm_intel vs kvm_amd) ----
@@ -262,6 +264,9 @@ func (e *Env) Preflight(o PreflightOpts) []Check {
 	} else {
 		add("kvm", "warn", "accel=tcg (software emulation, test only)")
 	}
+	if o.Img.Profile == config.KVMProfileMacOS {
+		cs = append(cs, e.macosChecks(o)...)
+	}
 	if b, err := os.ReadFile(e.path("/proc/sys/kernel/io_uring_disabled")); err == nil && strings.TrimSpace(string(b)) == "2" && o.Img.Disk.AIO == "io_uring" {
 		add("io_uring", "warn", "io_uring is disabled by the kernel: aio falls back to native")
 	}
@@ -359,6 +364,39 @@ func hasName(cs []Check, n string) bool {
 		}
 	}
 	return false
+}
+
+// macosChecks are the macOS-profile preflight checks: the OpenCore media (extra disks) and kvm.ignore_msrs.
+func (e *Env) macosChecks(o PreflightOpts) []Check {
+	var cs []Check
+	add := func(n, st, f string, a ...any) { cs = append(cs, Check{n, st, fmt.Sprintf(f, a...)}) }
+	disks := o.Img.ExtraDisks
+	if o.ExtraDisks != nil {
+		disks = o.ExtraDisks
+	}
+	attached := 0
+	for _, d := range disks {
+		if d.File != "" {
+			attached++
+		}
+	}
+	if attached == 0 {
+		add("opencore", "fail", "no OpenCore media attached: the macOS boot needs the OpenCore ISO/disk in kvm.extra_disks (recreate the image with `omloader macos create`)")
+	} else {
+		add("opencore", "ok", "%d extra disk(s) attached (OpenCore media)", attached)
+	}
+	if cv, err := e.cpuVirt(); err == nil {
+		mod := cv.KVMModule()
+		if b, rerr := os.ReadFile(e.path("/sys/module/kvm/parameters/ignore_msrs")); rerr == nil {
+			if v := strings.TrimSpace(string(b)); v != "Y" && v != "1" {
+				if mod == "" {
+					mod = "kvm_intel"
+				}
+				add("ignore-msrs", "warn", "kvm.ignore_msrs is off: macOS guests (especially on AMD hosts) can fail to boot: `modprobe -r %s && modprobe %s ignore_msrs=1` (persist in /etc/modprobe.d/kvm.conf: `options %s ignore_msrs=1`)", mod, mod, mod)
+			}
+		}
+	}
+	return cs
 }
 
 // libsCheck runs `ldd` and reports "not found" libraries.

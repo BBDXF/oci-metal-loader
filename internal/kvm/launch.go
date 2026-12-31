@@ -79,6 +79,9 @@ func (e *Env) Prepare(a BootArgs) (*Prepared, error) {
 	}
 	raw := res.Image.KVMOrDefault()
 	img := raw.Resolved()
+	if a.ExtraDisks != nil { // install-phase override (macOS: OpenCore cd + recovery disk instead of image.yaml's entry)
+		img.ExtraDisks = a.ExtraDisks
+	}
 	p := &Prepared{A: a, Res: res, Img: img, Host: host, ImageDir: imageDir, Run: filepath.Join(e.runRoot(), a.Image)}
 
 	// display
@@ -302,7 +305,7 @@ func (e *Env) Run(a BootArgs) int {
 	}
 	img0 := res.Image.KVMOrDefault().Resolved()
 	spiceOn, _, _, _ := resolveKVMHostSPICE(img0.Display.Local.SPICE, res.Config.KVM.Display.SPICE)
-	pre := PreflightOpts{Img: img0, Accel: "kvm", Local: res.Config.KVM.Display.Mode != "vfio", SPICE: spiceOn, Share: img0.Shares.Folder.Enabled, DryRun: a.DryRun}
+	pre := PreflightOpts{Img: img0, Accel: "kvm", Local: res.Config.KVM.Display.Mode != "vfio", SPICE: spiceOn, Share: img0.Shares.Folder.Enabled, DryRun: a.DryRun, ExtraDisks: a.ExtraDisks}
 	if img0.Debug.Accel == "tcg" {
 		pre.Accel = "tcg"
 	}
