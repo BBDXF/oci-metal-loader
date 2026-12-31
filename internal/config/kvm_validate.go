@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+
+	"omloader/internal/macos"
 )
 
 var (
@@ -154,6 +156,9 @@ func validateKVMImage(k KVMImage, add addFn, enum enumFn) {
 		}
 	}
 	enum(p+".cpu.hyperv", k.CPU.HyperV, "", "auto", "on", "off")
+	if profile == KVMProfileMacOS {
+		validateKVMImageMacOS(k, r, add)
+	}
 	for _, c := range []struct {
 		n string
 		v AutoInt
@@ -253,4 +258,28 @@ func validateKVMImage(k KVMImage, add addFn, enum enumFn) {
 		add(p+".exit.stop_timeout_sec", "must be >= 0")
 	}
 	enum(p+".debug.accel", r.Debug.Accel, "auto", "kvm", "tcg")
+}
+
+// validateKVMImageMacOS checks the macos profile (docs/macos-on-linux.md): a known macOS version (it drives the
+// CPU model), the q35 machine, a bus macOS has a driver for (SATA/NVMe/IDE — no virtio block), secure boot off
+// (OpenCore) and no Hyper-V enlightenments.
+func validateKVMImageMacOS(k KVMImage, r KVMImage, add addFn) {
+	const p = "image.kvm"
+	if _, err := macos.Lookup(k.MacOS.Version); err != nil {
+		add(p+".macos.version", "%v", err)
+	}
+	if r.Machine != "q35" {
+		add(p+".machine", "the macos profile requires machine q35 (got %q)", r.Machine)
+	}
+	switch r.Disk.Bus {
+	case "sata", "nvme", "ide":
+	default:
+		add(p+".disk.bus", "the macos profile needs a SATA/NVMe/IDE bus (macOS has no virtio block driver; got %q)", r.Disk.Bus)
+	}
+	if k.SecureBoot {
+		add(p+".secure_boot", "the macos profile requires secure boot off (OpenCore)")
+	}
+	if k.CPU.HyperV == "on" {
+		add(p+".cpu.hyperv", "the macos profile does not use Hyper-V enlightenments")
+	}
 }

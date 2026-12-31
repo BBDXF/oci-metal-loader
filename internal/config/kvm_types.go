@@ -5,6 +5,8 @@ import (
 	"strconv"
 
 	"gopkg.in/yaml.v3"
+
+	"omloader/internal/macos"
 )
 
 // kvm-vm configuration types (L1 of the kvm-vm MVP; see docs/kvm-vm-dev.md).
@@ -23,13 +25,14 @@ const (
 	KVMProfileBSD     = "bsd"
 	KVMProfileLegacy  = "legacy"
 	KVMProfileCustom  = "custom"
+	KVMProfileMacOS   = "macos"
 )
 
 // KVMProfiles / KVMBuses / KVMNICModels / KVMVGAs list the accepted enum values.
 var (
-	KVMProfiles  = []string{KVMProfileLinux, KVMProfileWindows, KVMProfileBSD, KVMProfileLegacy, KVMProfileCustom}
+	KVMProfiles  = []string{KVMProfileLinux, KVMProfileWindows, KVMProfileBSD, KVMProfileLegacy, KVMProfileCustom, KVMProfileMacOS}
 	KVMBuses     = []string{"virtio", "virtio-scsi", "nvme", "sata", "ide"}
-	KVMNICModels = []string{"virtio-net", "e1000e", "e1000", "e1000-82545em", "rtl8139"}
+	KVMNICModels = []string{"virtio-net", "e1000e", "e1000", "e1000-82545em", "vmxnet3", "rtl8139"}
 	KVMVGAs      = []string{"virtio", "std", "qxl"}
 )
 
@@ -63,12 +66,14 @@ func (a AutoInt) MarshalYAML() (any, error) {
 
 // KVMImage is the image.yaml `kvm:` block.
 type KVMImage struct {
-	Profile    string `yaml:"profile" json:"profile"`         // linux|windows|bsd|legacy|custom (default linux)
+	Profile    string `yaml:"profile" json:"profile"`         // linux|windows|bsd|legacy|custom|macos (default linux)
 	Firmware   string `yaml:"firmware" json:"firmware"`       // uefi|bios (default: profile preset)
 	SecureBoot bool   `yaml:"secure_boot" json:"secure_boot"` // uefi only
 	TPM        string `yaml:"tpm" json:"tpm"`                 // none|tpm2|tpm1.2 — MVP: only none/"" accepted
 	Machine    string `yaml:"machine" json:"machine"`         // q35|pc (default: profile preset)
-	CPU        KVMCPU `yaml:"cpu" json:"cpu"`
+	// MacOS is the macOS guest metadata (profile macos only): the version drives the QEMU CPU model.
+	MacOS KVMImageMacOS `yaml:"macos" json:"macos"`
+	CPU   KVMCPU        `yaml:"cpu" json:"cpu"`
 	// Memory: "auto" (empty) or a size such as "8G". Hugepages is not implemented in the MVP (validation rejects true).
 	Memory     string         `yaml:"memory" json:"memory"`
 	Hugepages  bool           `yaml:"hugepages" json:"hugepages"`
@@ -84,6 +89,13 @@ type KVMImage struct {
 	Debug      KVMDebug       `yaml:"debug" json:"debug"`
 	// QemuArgs is the escape hatch: appended verbatim to the QEMU command line.
 	QemuArgs []string `yaml:"qemu_args" json:"qemu_args"`
+}
+
+// KVMImageMacOS is the `macos:` sub-block of the macos profile.
+type KVMImageMacOS struct {
+	// Version selects the macOS version of the guest: a catalog name ("sequoia") or number ("15",
+	// "15.2"). It drives the QEMU CPU model (internal/macos); required for the macos profile.
+	Version string `yaml:"version" json:"version"`
 }
 
 type KVMCPU struct {
@@ -299,6 +311,10 @@ func KVMPresetFor(profile string) (KVMPreset, bool) {
 		return base, true
 	case KVMProfileLegacy:
 		return KVMPreset{Firmware: "bios", Machine: "pc", CPUModel: "qemu64", HyperV: "off", DiskBus: "ide", NICModel: "e1000", VGA: "std"}, true
+	case KVMProfileMacOS:
+		// macOS has no virtio block driver (SATA/NVMe only) and no virtio-net driver in the guest;
+		// the CPU model is not a preset value: it follows the macOS version (see KVMImage.Resolved).
+		return KVMPreset{Firmware: "uefi", Machine: "q35", CPUModel: "", HyperV: "off", DiskBus: "sata", NICModel: "vmxnet3", VGA: "std"}, true
 	}
 	return KVMPreset{}, false
 }
@@ -323,6 +339,13 @@ func (k KVMImage) Resolved() KVMImage {
 	def(&k.Machine, p.Machine)
 	def(&k.TPM, "none")
 	def(&k.CPU.Model, p.CPUModel)
+	if k.Profile == KVMProfileMacOS && k.CPU.Model == "" {
+		// the macos preset has no CPU model: it follows the macOS version (internal/macos catalog).
+		// An unknown/empty version stays "" and is reported by validateKVMImage.
+		if m, err := macos.CPUModelFor(k.MacOS.Version); err == nil {
+			k.CPU.Model = m
+		}
+	}
 	def(&k.CPU.HyperV, "auto")
 	if k.CPU.HyperV == "auto" {
 		k.CPU.HyperV = p.HyperV

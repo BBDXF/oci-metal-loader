@@ -35,6 +35,15 @@
     "nic_model": "virtio-net",
     "vga": "std"
   },
+  "macos": {
+    "firmware": "uefi",
+    "machine": "q35",
+    "cpu_model": "",
+    "hyperv": "off",
+    "disk_bus": "sata",
+    "nic_model": "vmxnet3",
+    "vga": "std"
+  },
   "windows": {
     "firmware": "uefi",
     "machine": "q35",
