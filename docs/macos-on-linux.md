@@ -65,7 +65,7 @@
 |---|---|
 | 机器 | `-machine q35`,OVMF 固件 |
 | 模拟 Mac 设备 | `-device isa-applesmc,osk=<用户提供>` |
-| CPU | Intel 主机:`-cpu host` 或 Penryn 加必要标志。**AMD 主机:`-cpu Penryn,kvm=on,vendor=GenuineIntel,...`(伪装 Intel)**,并需要 OpenCore 里加 AMD 内核补丁 |
+| CPU | 客体看到的是 Intel CPU 型号,**QEMU/KVM 下 AMD 主机通常不需要 AMD_Vanilla 内核补丁**(LongQT-sea/OpenCore-ISO、zoxknez/macos-vm 的说法,我们未实测)。型号随版本:Big Sur/Monterey 用 Penryn,Ventura/Sonoma 用 Haswell,Sequoia/Tahoe 用 Skylake(来自 zoxknez/macos-vm,单一来源)。Ventura 及以上需要 AVX2(5600G 支持) |
 | KVM 参数 | AMD 上通常需 `kvm.ignore_msrs=1`(omloader 在启动前设置并在预检里提示) |
 | 存储 | SATA(`ich9-ahci`)或 NVMe,**不用 virtio** |
 | 网卡 | `vmxnet3` 或 `e1000-82545em` |
@@ -81,7 +81,7 @@
 
 ### 4.4 在 5600G 上的预期
 
-- 能启动的前提:OpenCore 的 AMD 补丁与所选 macOS 版本匹配,版本越新兼容问题越多。
+- 能启动的前提:OpenCore 配置与所选 macOS 版本匹配。AMD_Vanilla 补丁只在真机或 VMware 的 AMD 主机上才需要,KVM 里一般不用。
 - 无 GPU 加速时界面卡顿,仅适合测试软件和开发。
 - App Store、iMessage、iCloud 依赖正确的序列号,可能被 Apple 拒绝,不保证可用。
 - 不支持 Apple Silicon 版 macOS(ARM)在 x86 主机上运行。
@@ -91,7 +91,14 @@
 1. 在 5600G 上用 OSX-KVM 手工跑通一次,确认 AMD 补丁和显示方案可行。
 2. 记录它用到的完整 QEMU 命令行,与 4.2 对照,再决定是否值得做向导。
 
-## 5. 待决问题
+## 5. 版本上限
+
+- **macOS 26 Tahoe 是 x86(Intel/OpenCore)能运行的最后一个版本**(最新约 26.7.x)。Apple 已在 WWDC 2025 宣布,macOS 27(Golden Gate,2026-09-14 发布)只支持 Apple Silicon,删除了 Intel 内核和驱动,OpenCore Legacy Patcher 也表示不会尝试支持。来源:MacRumors、oclp.dev、borncity(2026)。
+- OSX-KVM 的 `fetch-macOS-v2.py` 列表已含 Tahoe(26),README 推荐 Sonoma(14)。有人在 AMD Ryzen 9 3950X + KVM 上跑通 Tahoe 26.7.1(mickys/kvm-tahoe-nvidia,实验性,含独显直通)。
+- 在 x86 上跑 macOS 27 的 `hao`(lythka/hao)是开发者预览,靠把 ARM 程序在 Intel 上运行的层实现,仅在一台 2012 款 MacBook Pro 上证明过,不作为本项目目标。
+- 实际建议:追求稳定选 Sonoma(14)或 Sequoia(15);要最新选 Tahoe(26),但 AMD_Vanilla 之类对新版本的修补周期不确定。
+
+## 6. 待决问题
 
 - 目标是命令行和开发工具,还是完整图形桌面?(决定先做 A 还是 B)
 - 是否有可直通的受支持独显?
