@@ -8,7 +8,7 @@ English | [简体中文](INSTALL.zh-CN.md) · [README](../README.md) · [Develop
 Contents: [1 Requirements](#1-requirements) · [2 Download and verify](#2-download-and-verify) · [3 Install on a Ventoy stick](#3-install-on-a-ventoy-stick) ·
 [4 First boot](#4-first-boot) · [5 Get images](#5-get-images) · [6 Default account](#6-default-account-and-security) · [7 TUI](#7-the-terminal-ui) · [8 Snapshots](#8-snapshots-workflow) ·
 [9 Configuration reference](#9-configuration-reference) · [10 File and folder layout](#10-file-and-folder-layout) · [11 Kernel command line](#11-kernel-command-line-omloader) ·
-[12 Environment variables](#12-environment-variables) · [13 CLI reference](#13-cli-reference) · [14 Troubleshooting / FAQ](#14-troubleshooting--faq) · [15 Limits](#15-limits)
+[12 Environment variables](#12-environment-variables) · [13 CLI reference](#13-cli-reference) · [14 Troubleshooting / FAQ](#14-troubleshooting--faq) · [15 Limits](#15-limits) · [16 macOS guests](#16-macos-guests-stage-1-experimental)
 
 ## 1. Requirements
 
@@ -630,3 +630,14 @@ Docker/OCI images are EXPERIMENTAL (on by default; need systemd-or-shell images,
 ### FAQ: the TUI says "store RAM only"
 
 When the TUI opens in this state it shows a one-time "RAM mode" popup (Enter or Esc closes it; not shown during an auto-boot countdown). Snapshots are then in RAM and lost at power-off. Precedence: `OMLOADER` partition > store file (`omloader/store.img`, `omloader/*.dat|*.img`, `ventoy/*.dat`, ext4 label must be `OMLOADER`) > RAM. By default the loader auto-creates `omloader/store.img` (`storage.snapshots.store_file.size`, 40G) on first boot, in the background (TUI is not delayed; snapshots are RAM-only until the next boot; booting an image cancels it). It does not when: the host is read-only (NTFS from Windows fast startup/hibernation → shut down fully), free space is < 4G + 1G, `auto_create: false`, or `omloader.store=off`. See the Storage page / loader log for the reason; details in [store-file.md](store-file.md).
+
+## 16. macOS guests (stage 1, experimental)
+
+`omloader macos` registers a `kvm-vm` image with the `macos` profile: the version catalog comes from **macrecovery** (osrecovery.apple.com — BaseSystem.dmg + chunklist, sha256 + chunklist verified), the recovery media is a FAT32 MBR disk image holding `com.apple.recovery.boot/{BaseSystem.dmg,BaseSystem.chunklist}`, plus an OpenCore media and an empty raw base disk (default 64 GiB). No Apple files are bundled. The OpenCore media is a pinned, sha256-verified download (LongQT-sea/OpenCore-ISO v0.7, MIT), or `--opencore PATH` (a user ISO), or `pkg` (OpenCorePkg 1.0.8 release zip + a generated minimal config.plist on a writable FAT32 disk image).
+
+    omloader macos list [--json]                 # version catalog (Big Sur 11 .. Tahoe 26; macOS 27 is Apple-silicon only)
+    omloader macos fetch VERSION                 # recovery files into the cache (verified; create reuses them)
+    omloader macos create NAME --version V [--size 64G] [--opencore download|pkg|PATH] [--force]
+    omloader macos install NAME [--instance S] [--snapshot N] [--dry-run]   # the installer phase
+
+Installer phase: boots with the OpenCore media **and** the recovery disk; run the macOS installer (target = the base disk, media = the recovery disk). After it finishes, boot the image normally (`omloader boot NAME`): image.yaml keeps the OpenCore ISO attached. Cache: `<config cache.path>/macos/<version>/`. Preflight checks `/dev/kvm`, OVMF, the OpenCore media and `kvm.ignore_msrs` on AMD hosts (fix: `modprobe -r kvm_amd && modprobe kvm_amd ignore_msrs=1`). TUI: `M` on the Images screen. The CPU model follows the version (Penryn 11–12, Haswell 13–14, Skylake-Client 15–26; Ventura+ needs AVX2 — fine on a Ryzen 5600G). **Unverified on real hardware** — details and limitations (stage 1 installs from the recovery BaseSystem, not the full installer; the `pkg` OpenCore has no VirtualSMC; no SMBIOS/OSK generation) in [macos-on-linux.md](macos-on-linux.md).

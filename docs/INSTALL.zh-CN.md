@@ -6,7 +6,7 @@
 
 目录：[1 需求](#1-需求) · [2 下载与校验](#2-下载与校验) · [3 安装到 Ventoy 盘](#3-安装到-ventoy-盘) · [4 首次启动](#4-首次启动) · [5 获取镜像](#5-获取镜像) ·
 [6 默认账号与安全](#6-默认账号与安全) · [7 终端界面 TUI](#7-终端界面-tui) · [8 快照流程](#8-快照流程) · [9 配置参考](#9-配置参考) · [10 文件与目录布局](#10-文件与目录布局) ·
-[11 内核命令行参数](#11-内核命令行参数omloader) · [12 环境变量](#12-环境变量) · [13 命令行参考](#13-命令行参考) · [14 故障排查 / FAQ](#14-故障排查--faq) · [15 限制](#15-限制)
+[11 内核命令行参数](#11-内核命令行参数omloader) · [12 环境变量](#12-环境变量) · [13 命令行参考](#13-命令行参考) · [14 故障排查 / FAQ](#14-故障排查--faq) · [15 限制](#15-限制) · [16 macOS 客户机](#16-macos-客户机阶段-1-实验性)
 
 ## 1. 需求
 
@@ -627,3 +627,14 @@ Docker/OCI 镜像是实验性功能（默认开启；需要带 systemd 或 shell
 ### 常见问题：TUI 显示 "store RAM only"
 
 TUI 在此状态下打开时会弹出一次 "RAM mode" 提示（Enter 或 Esc 关闭；自动启动倒计时期间不弹）。快照只在内存中，断电即失。优先级：`OMLOADER` 分区 > 存储文件（`omloader/store.img`、`omloader/*.dat|*.img`、`ventoy/*.dat`，ext4 卷标必须为 `OMLOADER`）> 内存。默认首次启动时加载器会在后台自动创建 `omloader/store.img`（`storage.snapshots.store_file.size`，40G；不阻塞 TUI，下次启动才使用，启动镜像会取消创建）。以下情况不会创建：宿主只读（Windows 快速启动/休眠导致的 NTFS → 请完全关机）、剩余空间 < 4G + 1G、`auto_create: false`、`omloader.store=off`。原因见 Storage 页面/加载器日志，详见 [store-file.md](store-file.md)。
+
+## 16. macOS 客户机(阶段 1,实验性)
+
+`omloader macos` 注册一个 `macos` profile 的 `kvm-vm` 镜像:版本目录来自 **macrecovery**(osrecovery.apple.com——BaseSystem.dmg + chunklist,sha256 + chunklist 验证),恢复介质是含 `com.apple.recovery.boot/{BaseSystem.dmg,BaseSystem.chunklist}` 的 FAT32 MBR 盘镜像,外加 OpenCore 介质与空的 raw 基础盘(默认 64 GiB)。不内置任何 Apple 文件。OpenCore 介质是固定版本、sha256 验证的下载(LongQT-sea/OpenCore-ISO v0.7,MIT),或 `--opencore PATH`(用户自备 ISO),或 `pkg`(OpenCorePkg 1.0.8 release zip + 生成的极简 config.plist,放在可写 FAT32 盘镜像上)。
+
+    omloader macos list [--json]                 # 版本目录(Big Sur 11 .. Tahoe 26;macOS 27 仅 Apple Silicon)
+    omloader macos fetch VERSION                 # 恢复文件进缓存(验证过;create 会复用)
+    omloader macos create NAME --version V [--size 64G] [--opencore download|pkg|PATH] [--force]
+    omloader macos install NAME [--instance S] [--snapshot N] [--dry-run]   # 安装阶段
+
+安装阶段:OpenCore 介质**加**恢复盘引导;运行 macOS 安装器(目标 = 基础盘,介质 = 恢复盘)。装完后正常启动镜像(`omloader boot NAME`):image.yaml 里的 OpenCore ISO 保持挂载。缓存:`<config cache.path>/macos/<version>/`。预检:`/dev/kvm`、OVMF、OpenCore 介质、AMD 主机的 `kvm.ignore_msrs`(修复:`modprobe -r kvm_amd && modprobe kvm_amd ignore_msrs=1`)。TUI:Images 屏按 `M`。CPU 型号随版本(Penryn 11–12、Haswell 13–14、Skylake-Client 15–26;Ventura 起需要 AVX2——5600G 支持)。**未在真机验证**——细节与限制(阶段 1 用恢复 BaseSystem 安装而非完整安装器;`pkg` 的 OpenCore 无 VirtualSMC;不生成 SMBIOS/OSK)见 [macos-on-linux.md](macos-on-linux.md)。

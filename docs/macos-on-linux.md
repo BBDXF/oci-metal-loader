@@ -1,6 +1,6 @@
 # 在 omloader 中运行 macOS:调研与方案
 
-状态:**调研结论,尚未实现。** 本文的项目信息来自 2026-12 的网络调研(GitHub API 与各项目 README),未在本项目环境里逐一实测;标注"未验证"的条目不应作为依据。
+状态:**路线 B 的第一阶段已实现**(`omloader macos` CLI + TUI `M` 屏,见第 7 节),**未在真机上验证**(macrecovery 客户端、FAT32 引导介质与 QEMU 命令行有单元测试和 golden 验证,macOS 本体的引导没有)。路线 A(Darling)仍未做。本文其余部分是 2026-12 的网络调研(GitHub API 与各项目 README),未在本项目环境里逐一实测;标注"未验证"的条目不应作为依据。
 
 ## 1. 目标与前提
 
@@ -103,3 +103,49 @@
 - 目标是命令行和开发工具,还是完整图形桌面?(决定先做 A 还是 B)
 - 是否有可直通的受支持独显?
 - 需要的 macOS 版本?(决定 OpenCore 与 AMD 补丁的兼容性)
+
+## 7. 第一阶段实现(`omloader macos`)
+
+状态:**已实现**(CLI + TUI),**未在真机验证**——单元测试/golden 覆盖版本→CPU 映射、macrecovery 响应解析、FAT32 介质结构与安装/运行两个阶段的 QEMU 命令行;macOS 引导本身没有实测。
+
+### 7.1 用法
+
+    omloader macos list [--json]            # 版本目录(Big Sur 11 .. Tahoe 26;macOS 27 仅 Apple Silicon,不列出)
+    omloader macos fetch VERSION            # 恢复 BaseSystem.dmg + chunklist -> 缓存(sha256 + chunklist 验证)
+    omloader macos create NAME --version V [--size 64G] [--opencore download|pkg|PATH] [--force]
+    omloader macos install NAME [--instance S] [--snapshot N] [--dry-run]
+
+TUI:Images 屏按 `M`(创建/抓取/安装阶段,见 [tui.md](tui.md))。
+
+### 7.2 create 生成什么
+
+- 缓存 `<config cache.path>/macos/<version>/`:`BaseSystem.dmg` + `BaseSystem.chunklist`(macrecovery:GET `/` 取 session cookie,POST `/InstallationPayload/RecoveryImage` 带 `bid`/`sn`(全零 MLB),响应 `KEY: value` 必须含 AP/AU/AH/AT/CU/CH/CT,两个文件都带 `AssetToken=<CT>/<AT>` cookie;下载验证 = 服务器 sha256 + Apple chunklist——`<4sIBBBxQQQ` 头(CNKL, method 1 = RSA-2048 PKCS#1 v1.5 SHA-256,method 2 = 原始 32 字节)+ 逐块 sha256)和 OpenCore 介质下载。
+- 镜像目录 `<images-root>/NAME/`:`base.raw`(稀疏 raw 空盘,默认 64 GiB——必须 raw,因为 boot.AssembleStack 用 losetup 回挂基盘)、`recovery.img`(纯 Go 生成的 MBR FAT32 盘镜像,含 `com.apple.recovery.boot/{BaseSystem.dmg,BaseSystem.chunklist}`)、OpenCore 介质、`image.yaml`(`type: kvm-vm`、`kvm.profile: macos`、`kvm.macos.version`、`extra_disks`)。构建先在 `<dir>.creating` 里做再改名。
+- OpenCore 介质来源(`--opencore`):
+  - `download`(默认):LongQT-sea/OpenCore-ISO v0.7,15,884,288 B,sha256 `287328995d4198f1b05166f087d85bf7ef66bedafe150d17ad112ac8de60051d`,MIT,真 ISO9660(cdrom)。
+  - `PATH`:用户自备 ISO。
+  - `pkg`:acidanthera/OpenCorePkg 1.0.8 release zip(10,544,084 B,sha256 `2011e8b7216ecb2645d97ea710df965947edd406846e92050b9bc4190be6d27b`),取 `X64/EFI/*`(跳过点文件)放到生成的可写 FAT32 MBR 盘镜像 `opencore.img` + 生成的极简 `config.plist`。尽力而为:该 zip 不含 VirtualSMC,config 是生成的,未实测。
+
+### 7.3 两个阶段(引导介质)
+
+- **安装阶段**(`macos install`):image.yaml 的 `extra_disks`(OpenCore ISO)**加** `recovery.img`(只读 ide-hd);OVMF 引导光盘,因为 macOS 安装出来的 ESP 没有 `\EFI\BOOT\BOOTX64.EFI`。OpenCore 扫描介质并给出 Recovery,装进 `base.raw`;安装写入落在默认实例的 COW 树(复用实例/快照语义)。
+- **运行阶段**(普通 `omloader boot` / `kvm run`):只有 image.yaml 的 `extra_disks`(OpenCore ISO 保持挂载),OpenCore 引导已装系统。LongQT 的装后流程(Mount_EFI.command 把 EFI 拷进 ESP、之后撤 ISO)同样可行。
+- profile `macos`(`KVMPresetFor`):q35 + OVMF、CPU 型号随版本(`KVMImage.Resolved()` 调 `macos.CPUModelFor`)、SATA 盘、vmxnet3 网卡、强制 `usb-kbd` + `usb-tablet`、secure boot off。预检:`/dev/kvm`、OVMF、OpenCore 介质存在、`kvm.ignore_msrs` 警告并给出修复命令(`modprobe -r kvm_amd && modprobe kvm_amd ignore_msrs=1`)。
+
+### 7.4 AMD 5600G 备注
+
+- 客体看到 Intel CPU(按版本 Penryn/Haswell/Skylake-Client);KVM 下 AMD 主机通常不需要 AMD_Vanilla 补丁(LongQT/zoxknez 的说法,未实测)。Ventura 起需要 AVX2(Zen3 有)。命名 Intel 型号在 AMD 主机上隐含 `vendor=GenuineIntel`。
+- `kvm.ignore_msrs=1` 通常需要;预检会打印修复命令。
+- 核显 Vega 在 macOS 无驱动:只有 VNC/SDL 软件渲染(第一阶段不做 GPU 直通)。
+
+### 7.5 阶段限制与 TODO
+
+阶段 1 用**恢复 BaseSystem** 安装(macrecovery RecoveryImage),不是完整安装器(InstallESD.dmg / Install_macOS.app);macOS 27 仅 Apple Silicon,不列出。
+
+- [ ] 5600G 真机跑通(按 §4.5 第 2 步记录 QEMU 命令行)。
+- [ ] 完整安装器介质(InstallESD / Install_macOS.app)作为恢复介质的替代。
+- [ ] SMBIOS 序列号/MLB + OSK 生成(§4.1 第 3、4 项;目前依赖 OpenCore-ISO 的默认配置)。
+- [ ] 装后协助:检测已装系统,提示"EFI 拷入 ESP、撤 ISO"(Mount_EFI 流程)。
+- [ ] `pkg` 来源补 VirtualSMC。
+- [ ] macOS 15/26 的 iServices 提示 VMHide.kext(OpenCore-ISO 文档提到,未自动化)。
+- [ ] 有受支持独显后的 GPU 直通(VFIO;目前显示走现有 local/VNC)。

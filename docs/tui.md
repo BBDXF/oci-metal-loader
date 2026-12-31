@@ -228,3 +228,17 @@ Images of type `kvm-vm` are marked `[VM]` in the Images list (the line under the
 | Esc | both | back |
 
 The KVM screen shows the add-on state, the `omloader kvm doctor` lines (ok/WARN/FAIL), the `omloader kvm plan IMAGE` preview (vCPUs, memory, governor, notes) and the display mode (`local`; `vfio` is listed as unavailable), plus the effective SPICE server state (`on`/`off`, with `bind` and `port` when on). `s` edits the host defaults in `boot.yaml` (needs `-c`); `bind: all` warns that there is no TLS. Per-VM overrides in `image.yaml` are not edited by the TUI. The VM ports screen lists the physical connectors (HS+SS pairs; `?` = pairing guessed) with device, state and whether the port would be forwarded under policy `all` / `table` (boot stick, hubs and the store disk are excluded). **USB forwarding is active only while a VM runs**: the TUI never starts `devd`; it only calls the read-only `devd ports|plan|learn` and edits the port table in `boot.yaml` (needs `-c` and a DMI machine id).
+
+## macOS screen (`M`)
+
+`M` on the Images screen (or in the Space/`m` menu) opens the macOS screen (needs a build with macOS support; otherwise a warning). It lists the macrecovery version catalog (Big Sur 11 .. Tahoe 26; `*` = recommended, and the selection starts there) plus the installed macOS images (`profile=macos`):
+
+| Key | Where | Action |
+|---|---|---|
+| Enter | macOS | create the image of the selected version (name / disk size / OpenCore media source: `download` = pinned sha256-verified ISO, `pkg` = OpenCorePkg + generated config, or a path; streamed operation with the download progress) |
+| `f` | macOS | fetch only the recovery files of the selected version into the cache (sha256 + chunklist verified; create reuses them) |
+| `i` | macOS | installer phase of an existing macOS image (boot handoff: `omloader macos install` — OpenCore media **and** recovery disk attached; the first-boot init gate applies) |
+| `r` | macOS | refresh the version list |
+| Esc | macOS | back |
+
+After the installer finishes, boot the image normally (Images screen): the OpenCore media stays attached and boots the installed system. Details and limitations: [macos-on-linux.md](macos-on-linux.md). **Unverified on real hardware.**
