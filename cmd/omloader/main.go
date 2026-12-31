@@ -35,6 +35,8 @@ const usage = `usage:
   omloader import lxd PATH --name N --out IMAGES_ROOT [--force] [--autologin] [--data SPEC]...
   omloader import kvm-vm DISK --name N --out IMAGES_ROOT [--profile linux|windows|bsd|legacy|custom] [--firmware auto|uefi|bios]
             [--vars FILE] [--tpm DIR (unsupported yet)] [--compress] [--force]   (whole-disk raw/qcow2/vmdk/vdi/vhd(x) -> kvm-vm image)
+  omloader macos list|fetch|create|install ...   (macOS-on-Linux stage 1: macrecovery download, OpenCore media,
+            kvm-vm image with profile macos; docs/macos-on-linux.md)
 ` + usageM4 + `  EXPERIMENTAL Docker/OCI images (on by default; switch off with experimental.oci_images: false, OML_EXPERIMENTAL=off or omloader.experimental=off):
     omloader import oci-dir|oci-archive|docker-archive PATH --name N --out IMAGES_ROOT ...   and  boot of type: oci images
 `
@@ -61,7 +63,7 @@ func run(args []string, out, errw io.Writer) int {
 	if len(args) >= 1 && (args[0] == "version" || args[0] == "--version") {
 		return runVersion(args[1:], out, errw)
 	}
-	if len(args) < 1 || (len(args) < 2 && args[0] != "boot" && args[0] != "payload" && args[0] != "guest-assemble" && args[0] != "snapshot" && args[0] != "tui" && args[0] != "kvm" && args[0] != "devd") {
+	if len(args) < 1 || (len(args) < 2 && args[0] != "boot" && args[0] != "payload" && args[0] != "guest-assemble" && args[0] != "snapshot" && args[0] != "tui" && args[0] != "kvm" && args[0] != "devd" && args[0] != "macos") {
 		fmt.Fprint(errw, usage)
 		return 1
 	}
