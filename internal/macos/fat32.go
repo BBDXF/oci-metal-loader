@@ -49,7 +49,6 @@ const (
 	fatMedia       = 0xF8
 	fatRootCluster = 2
 	fatEOF         = 0x0FFFFFF8
-	fatMaxDirEnts  = fatClusterSize / 32 // entries per (single-cluster) directory
 
 	fatAttrVolumeID = 0x08
 	fatAttrDir      = 0x10
@@ -88,6 +87,7 @@ type fatDir struct {
 	parent  *fatDir
 	entries []*fatNode
 	cluster uint32
+	nClus   uint32 // clusters the directory spans (1 = the common case)
 }
 
 // fatNode is one entry (file or directory) of a fatDir.
@@ -123,7 +123,7 @@ func BuildFat32Image(dst string, label string, files []Fat32File) (int64, error)
 
 	// ---- tree ----
 	root := &fatDir{name: ""}
-	var allDirs []*fatDir // directories in creation order (root first)
+	allDirs := []*fatDir{root} // directories in creation order (root first)
 	var allFiles []*fatNode
 	for _, fi := range files {
 		size, err := fi.size()
@@ -137,7 +137,7 @@ func BuildFat32Image(dst string, label string, files []Fat32File) (int64, error)
 				return 0, fmt.Errorf("macos fat32: %q is both a file and a directory", fi.Path)
 			} else if e == nil {
 				d := &fatDir{name: p, parent: cur}
-				cur.entries = append(cur.entries, &fatNode{name: p, dir: d})
+				cur.entries = append(cur.entries, &fatNode{name: p, dir: d, lfnCnt: (len(p) + 12) / 13})
 				cur = d
 				allDirs = append(allDirs, d)
 			} else {
@@ -151,6 +151,7 @@ func BuildFat32Image(dst string, label string, files []Fat32File) (int64, error)
 		node := &fatNode{name: last, size: size}
 		if fi.isDir() {
 			node.dir = &fatDir{name: last, parent: cur}
+			node.lfnCnt = (len(last) + 12) / 13
 			allDirs = append(allDirs, node.dir)
 		} else {
 			node.file = &fi
@@ -164,14 +165,31 @@ func BuildFat32Image(dst string, label string, files []Fat32File) (int64, error)
 	}
 
 	// ---- clusters ----
+	// A directory spans ceil(entries/128) clusters (128 x 32-byte entries per 4 KiB cluster); the
+	// root and every directory except the last cluster of a chain ends with FAT EOF.
+	dirEnts := func(d *fatDir) int {
+		n := 2 // "." and ".."
+		if d == root {
+			n++ // volume label
+		}
+		for _, e := range d.entries {
+			n += e.lfnCnt + 1
+		}
+		return n
+	}
 	next := uint32(fatRootCluster + 1)
 	root.cluster = fatRootCluster
+	root.nClus = 1
 	for _, d := range allDirs {
 		if d == root {
 			continue
 		}
 		d.cluster = next
-		next++
+		d.nClus = uint32((dirEnts(d) + 127) / 128)
+		if d.nClus == 0 {
+			d.nClus = 1
+		}
+		next += d.nClus
 	}
 	for _, f := range allFiles {
 		if f.size == 0 {
@@ -186,20 +204,6 @@ func BuildFat32Image(dst string, label string, files []Fat32File) (int64, error)
 	fatEntries := int(dataClusters) + 2
 	fatSectors := (fatEntries*4 + fatSectorSize - 1) / fatSectorSize
 	totalSectors := int64(fatReservedSec) + int64(fatNumFats*fatSectors) + int64(dataClusters)*fatSecPerClus
-
-	// ---- directory entry capacity (single cluster per directory) ----
-	for _, d := range allDirs {
-		n := 2 // "." and ".."
-		if d == root {
-			n++ // volume label
-		}
-		for _, e := range d.entries {
-			n += e.lfnCnt + 1
-		}
-		if n > fatMaxDirEnts {
-			return 0, fmt.Errorf("macos fat32: directory %q needs %d entries, %d fit in one cluster", d.name, n, fatMaxDirEnts)
-		}
-	}
 
 	// ---- SFN names (per directory, collision-checked) ----
 	for _, d := range allDirs {
@@ -216,8 +220,16 @@ func BuildFat32Image(dst string, label string, files []Fat32File) (int64, error)
 	fat[1] = 0x0FFFFFFF
 	fat[fatRootCluster] = fatEOF
 	for _, d := range allDirs {
-		if d != root {
-			fat[d.cluster] = fatEOF
+		if d == root {
+			continue
+		}
+		for i := uint32(0); i < d.nClus; i++ {
+			c := d.cluster + i
+			if i == d.nClus-1 {
+				fat[c] = fatEOF
+			} else {
+				fat[c] = c + 1
+			}
 		}
 	}
 	for _, f := range allFiles {
@@ -259,7 +271,7 @@ func BuildFat32Image(dst string, label string, files []Fat32File) (int64, error)
 	used := uint32(1) // the root cluster itself
 	for _, d := range allDirs {
 		if d != root {
-			used++
+			used += d.nClus
 		}
 	}
 	for _, f := range allFiles {
@@ -281,10 +293,11 @@ func BuildFat32Image(dst string, label string, files []Fat32File) (int64, error)
 		if err != nil {
 			return 0, err
 		}
-		buf := make([]byte, fatClusterSize)
-		copy(buf, entries)
-		if err := writeAt(out, clusOff(d.cluster), buf); err != nil {
-			return 0, err
+		for i := uint32(0); i < d.nClus; i++ {
+			off := int(i) * fatClusterSize
+			if err := writeAt(out, clusOff(d.cluster+i), entries[off:off+fatClusterSize]); err != nil {
+				return 0, err
+			}
 		}
 	}
 	// file data (streamed)
@@ -433,9 +446,9 @@ func fatMBR(totalSectors int64) []byte {
 
 // ---- directory entries ----
 
-// fatDirEntries renders one directory cluster (32-byte entries, zero padded).
+// fatDirEntries renders one directory (32-byte entries across d.nClus clusters, zero padded).
 func fatDirEntries(d, root *fatDir, label string) ([]byte, error) {
-	buf := make([]byte, fatClusterSize)
+	buf := make([]byte, d.nClus*fatClusterSize)
 	pos := 0
 	put := func(e []byte) {
 		copy(buf[pos:], e)
@@ -463,11 +476,13 @@ func fatDirEntries(d, root *fatDir, label string) ([]byte, error) {
 		}
 		attr := byte(fatAttrArchive)
 		size := e.size
+		cluster := e.cluster
 		if e.dir != nil {
 			attr = fatAttrDir
 			size = 0
+			cluster = e.dir.cluster // directories carry their cluster on the fatDir
 		}
-		put(fatSfnEntry(e.sfn[:], attr, e.cluster, size))
+		put(fatSfnEntry(e.sfn[:], attr, cluster, size))
 	}
 	return buf, nil
 }
@@ -490,8 +505,9 @@ func fatSfnEntry(name []byte, attr byte, cluster uint32, size int64) []byte {
 	binary.LittleEndian.PutUint16(e[16:], 0x0021) // create date 1980-01-01
 	binary.LittleEndian.PutUint16(e[18:], 0x0021) // last access 1980-01-01
 	binary.LittleEndian.PutUint16(e[20:], uint16(cluster>>16))
-	binary.LittleEndian.PutUint16(e[22:], 0) // modification time
-	binary.LittleEndian.PutUint16(e[24:], uint16(cluster))
+	binary.LittleEndian.PutUint16(e[22:], 0)      // modification time
+	binary.LittleEndian.PutUint16(e[24:], 0x0021) // modification date 1980-01-01
+	binary.LittleEndian.PutUint16(e[26:], uint16(cluster))
 	binary.LittleEndian.PutUint32(e[28:], uint32(size))
 	return e
 }
