@@ -222,21 +222,23 @@ func (m *Model) imageMenu() {
 	if isKVM(m.images[m.isel]) && m.kvmSvc() != nil { // no busybox shell for a VM; the KVM screen instead
 		items = []string{L.MenuBootCurrent, L.MenuOpenTree, L.MenuPreview, L.KVM.MenuKVM, L.Cancel}
 	}
-	kvm := items[3] == L.KVM.MenuKVM
+	if m.macOSSvc() != nil {
+		items = append(items[:len(items)-1], L.MacOS.MenuMacOS, L.Cancel)
+	}
 	m.menu(img, items, func(i int) {
-		if i == 3 && kvm {
-			m.openKVM()
-			return
-		}
-		switch i {
-		case 0:
+		switch items[i] {
+		case L.MenuBootCurrent:
 			m.bootNow(img, "current", false)
-		case 1:
+		case L.MenuOpenTree:
 			m.OpenImage(img)
-		case 2:
+		case L.MenuPreview:
 			m.dryRun(img, "current", false)
-		case 3:
+		case L.MenuBootBB:
 			m.bootBB(img, "current")
+		case L.KVM.MenuKVM:
+			m.openKVM()
+		case L.MacOS.MenuMacOS:
+			m.openMacOS()
 		}
 	})
 }

@@ -75,6 +75,8 @@ func (m *Model) View() *Canvas {
 			m.drawKVM(c)
 		case ScrPorts:
 			m.drawPorts(c)
+		case ScrMacOS:
+			m.drawMacOS(c)
 		case ScrPull:
 			m.drawPull(c)
 		case ScrStorage:
@@ -136,6 +138,8 @@ func (m *Model) hint() string {
 		return L.KVM.HintKVM
 	case ScrPorts:
 		return L.KVM.HintPorts
+	case ScrMacOS:
+		return L.MacOS.HintMacOS
 	case ScrDetail:
 		return L.HintDetail
 	case ScrPull:
@@ -761,8 +765,10 @@ func (m *Model) helpRows() []seg {
 	switch {
 	case m.op != nil:
 		cur = 4
-	case m.Screen == ScrKVM || m.Screen == ScrPorts:
+	case m.Screen == ScrMacOS:
 		cur = len(L.HelpPages) - 1
+	case m.Screen == ScrKVM || m.Screen == ScrPorts:
+		cur = len(L.HelpPages) - 2
 	case m.Screen == ScrDetail:
 		cur = 2
 	case m.Screen == ScrPull:

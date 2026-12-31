@@ -19,6 +19,7 @@ const (
 	ScrDetail
 	ScrKVM   // sub-screens (not tabs): opened with K
 	ScrPorts // VM ports, from the KVM screen with p
+	ScrMacOS // macOS screen, from the Images screen with M
 )
 
 type dlgKind int
@@ -120,6 +121,10 @@ type Model struct {
 	ports      *PortsView
 	psel, ptop int
 	learn      *learnState
+
+	macVersions []MacOSVersion
+	macErr      string
+	msel, mtop  int
 
 	auto    *AutoBoot // pending automatic boot (autoboot.go)
 	autoOn  bool

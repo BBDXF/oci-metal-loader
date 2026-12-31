@@ -107,6 +107,17 @@ func TestCmdlineGolden(t *testing.T) {
 			s.OVMFCode, s.NVRAM = "", ""
 			return s
 		},
+		// macOS stage 1 (docs/macos-on-linux.md): the CPU model follows the version (Resolved), the disk bus
+		// is SATA, the NIC vmxnet3 and the HID pair is forced. Run phase = image.yaml's OpenCore media only;
+		// install phase adds the recovery disk on top (BootArgs.ExtraDisks override).
+		"macos-run": func() QemuSpec {
+			return baseSpec(config.KVMImage{Profile: "macos", MacOS: config.KVMImageMacOS{Version: "sequoia"},
+				ExtraDisks: []config.KVMExtraDisk{{File: "opencore.iso", Media: "cdrom"}}})
+		},
+		"macos-install": func() QemuSpec {
+			return baseSpec(config.KVMImage{Profile: "macos", MacOS: config.KVMImageMacOS{Version: "sequoia"},
+				ExtraDisks: []config.KVMExtraDisk{{File: "opencore.iso", Media: "cdrom"}, {File: "recovery.img"}}})
+		},
 	}
 	for name, f := range cases {
 		t.Run(name, func(t *testing.T) { golden(t, "cmdline/"+name+".golden", render(t, f())) })

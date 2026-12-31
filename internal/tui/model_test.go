@@ -484,7 +484,7 @@ func TestHelpPage(t *testing.T) {
 		t.Fatal("scroll")
 	}
 	m.Update(N("end"))
-	mustHave(t, m, "Dialogs")
+	mustHave(t, m, "macOS") // the last help page
 	m.Update(R('q'))
 	if m.help {
 		t.Fatal("q closes help")

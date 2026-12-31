@@ -62,6 +62,11 @@ func (m *Model) Update(k Key) {
 				m.openKVM()
 				return
 			}
+		case 'M':
+			if m.Screen == ScrImages || m.Screen == ScrDetail {
+				m.openMacOS()
+				return
+			}
 		case 'P':
 			m.powerMenu()
 			return
@@ -99,6 +104,8 @@ func (m *Model) Update(k Key) {
 		m.kvmKey(k, act)
 	case ScrPorts:
 		m.portsKey(k, act)
+	case ScrMacOS:
+		m.macosKey(k, act)
 	}
 }
 

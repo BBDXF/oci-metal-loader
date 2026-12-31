@@ -87,19 +87,23 @@ func (m *Model) imageRowKey(k Key, act string) {
 		m.newInstance(img)
 	case k.Rune == ' ' && k.Name == "" || k.Rune == 'm' && k.Name == "" || k.Name == "menu":
 		items := []string{"New instance", L.MenuPreview}
-		kvm := isKVM(m.images[m.isel]) && m.kvmSvc() != nil
-		if kvm {
+		if isKVM(m.images[m.isel]) && m.kvmSvc() != nil {
 			items = append(items, L.KVM.MenuKVM)
+		}
+		if m.macOSSvc() != nil {
+			items = append(items, L.MacOS.MenuMacOS)
 		}
 		items = append(items, L.Cancel)
 		m.menu(img, items, func(i int) {
-			switch {
-			case i == 0:
+			switch items[i] {
+			case "New instance":
 				m.newInstance(img)
-			case i == 1:
+			case L.MenuPreview:
 				m.dryRun(img, "current", false)
-			case i == 2 && kvm:
+			case L.KVM.MenuKVM:
 				m.openKVM()
+			case L.MacOS.MenuMacOS:
+				m.openMacOS()
 			}
 		})
 	case k.Rune == 'r' && k.Name == "":

@@ -55,6 +55,7 @@ type Strings struct {
 	NewInstanceTitle, NewInstanceName, NewInstanceHelp                                                              string
 	AutoBootBanner, AutoBootCancelled                                                                               string
 	KVM                                                                                                             KVMStrings
+	MacOS                                                                                                           MacOSStrings
 }
 
 // HelpPage is one section of the full-screen help.
@@ -153,6 +154,7 @@ func English() Strings {
 				"n           new instance (optional name, empty = next free number; own filesystem, snapshot tree and hostname)",
 				"The base image row is only the template (read-only, never modified): Enter or n creates a new instance of it. Instances (#0, #1, ... or named ones) are listed below it (running / stopped / not started, size, snapshots); each has its own filesystem and snapshot tree. On an instance row: Enter boot, o snapshot tree, d delete, n new, Space/m menu.",
 				"Space or m  action menu (boot options, preview, open tree)     r  refresh the list",
+				"M           macOS screen: create / fetch / install a macOS guest (needs macOS support)",
 				"S shell, P power, 1-5 tabs, q / Esc leave.  The image booted last is preselected (boot.remember_last).",
 			}},
 			{"Image detail (snapshot tree)", []string{
@@ -187,6 +189,7 @@ func English() Strings {
 				"Forms: Tab / Down next field, Shift+Tab / Up previous, Enter on the last field submits, Esc cancels.",
 			}},
 			{englishKVM().HelpTitle, englishKVM().HelpLines},
+			{englishMacOS().HelpTitle, englishMacOS().HelpLines},
 		},
 		Working: "working", HdrVersion: "omloader", HdrStore: "store", HdrFree: "free", HdrRAM: "RAM only (not persistent)", HdrImages: "images used", HdrNet: "net", HdrNoNet: "no address", HdrOffline: "[offline]",
 		OpLog: "log", OpRunning: "RUNNING", OpOK: "SUCCESS", OpFail: "FAILED", OpElapsed: "elapsed", OpDismiss: "Enter/Esc: dismiss", OpCancelled: "CANCELLED", OpCancelHint: "Ctrl+C: cancel", OpLogOff: "log hidden (l shows it)",
@@ -214,5 +217,6 @@ func English() Strings {
 		ASCIINote: "ASCII",
 		TooSmall:  "Terminal too small (need 80x24)",
 		KVM:       englishKVM(),
+		MacOS:     englishMacOS(),
 	}
 }

@@ -158,11 +158,16 @@ func tuiBoot(s *realSvc, req tui.BootRequest, out, errw io.Writer) int {
 		exec.Run("udevadm", "control", q)
 	}
 	udev("--stop-exec-queue")
-	args := s.bootArgs(req.Image, req.Snapshot, req.Ephemeral, req.Suffix)
-	if req.Shell != "" {
-		args = append(args, "--shell", req.Shell)
+	var rc int
+	if req.Install { // macOS installer phase: `omloader macos install` (OpenCore media + recovery disk)
+		rc = runMacOS(append([]string{"install", req.Image}, s.macosInstallArgs(req)...), out, errw)
+	} else {
+		args := s.bootArgs(req.Image, req.Snapshot, req.Ephemeral, req.Suffix)
+		if req.Shell != "" {
+			args = append(args, "--shell", req.Shell)
+		}
+		rc = runBoot(args, out, errw)
 	}
-	rc := runBoot(args, out, errw)
 	if rc != 0 {
 		udev("--start-exec-queue")
 	}
